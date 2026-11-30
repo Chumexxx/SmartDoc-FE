@@ -1,15 +1,19 @@
 import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'react-toastify';
-import { api, fileUrl, unwrap } from '../../api/client';
+import { adminService } from '../../services/admin.service';
+import { filesService } from '../../services/files.service';
+import {
+  useAddUserNote, useAdminHospitals, useAdminStats, useAdminUser, useAdminUsers, useAttention, useCloseHospitalAsAdmin, usePendingDoctors,
+  useSignOutUser, useUserAction, useVerifyDoctorLicence, useVerifyHospital, type UserAction,
+} from '../../hooks/admin';
 import { Page } from '../../components/AppShell';
 import { Button, Card, Empty, ErrorNote, Input, Modal, PageHeader, PageLoader, Pill, Select, Tabs, Field, Textarea, TriagePill, fmtDateTime, cx } from '../../ui';
 import { AuditViewer } from '../../components/AuditViewer';
 import { useMe } from '../../auth/AuthContext';
 
 export function AdminOverview() {
-  const q = useQuery({ queryKey: ['admin-stats'], queryFn: async () => unwrap(await api.GET('/api/v1/admin/stats')), refetchInterval: 60_000 });
+  const q = useAdminStats();
   if (q.isLoading) return <PageLoader />;
   if (q.error || !q.data) return <Page><ErrorNote error={q.error} /></Page>;
   const d = q.data;
@@ -35,7 +39,7 @@ function Ageing({ state, ageHours, dueAt }: { state: keyof typeof SLA_BADGE; age
 
 /** What needs an administrator now, oldest first, aged against the admin SLAs. */
 function AttentionQueue() {
-  const q = useQuery({ queryKey: ['admin-attention'], queryFn: async () => unwrap(await api.GET('/api/v1/admin/attention')), refetchInterval: 60_000 });
+  const q = useAttention();
   if (q.isLoading) return <PageLoader />;
   if (q.error || !q.data) return <ErrorNote error={q.error} />;
   const d = q.data;
@@ -72,18 +76,12 @@ function AttentionQueue() {
 
 /** Side drawer: one account in detail, internal notes, and the sign-out-everywhere action. */
 function UserDrawer({ id, onClose, canManage }: { id: string; onClose: () => void; canManage: boolean }) {
-  const qc = useQueryClient();
   const [note, setNote] = useState('');
   const [reason, setReason] = useState('');
-  const q = useQuery({ queryKey: ['admin-user', id], queryFn: async () => unwrap(await api.GET('/api/v1/admin/users/{id}', { params: { path: { id } } })) });
-  const addNote = useMutation({
-    mutationFn: async () => unwrap(await api.POST('/api/v1/admin/users/{id}/notes', { params: { path: { id } }, body: { body: note } })),
-    onSuccess: () => { setNote(''); void qc.invalidateQueries({ queryKey: ['admin-user', id] }); },
-    onError: (e) => toast.error(e.message),
-  });
-  const signOut = useMutation({
-    mutationFn: async () => unwrap(await api.POST('/api/v1/admin/users/{id}/sign-out', { params: { path: { id } }, body: { reason } })),
-    onSuccess: (r) => { toast.success(`Signed out of ${r.sessionsEnded} session${r.sessionsEnded === 1 ? '' : 's'}`); setReason(''); void qc.invalidateQueries({ queryKey: ['admin-user', id] }); },
+  const q = useAdminUser(id);
+  const addNote = useAddUserNote(id, { onSuccess: () => setNote(''), onError: (e) => toast.error(e.message) });
+  const signOut = useSignOutUser(id, {
+    onSuccess: (r) => { toast.success(`Signed out of ${r.sessionsEnded} session${r.sessionsEnded === 1 ? '' : 's'}`); setReason(''); },
     onError: (e) => toast.error(e.message),
   });
   const u = q.data;
@@ -99,7 +97,7 @@ function UserDrawer({ id, onClose, canManage }: { id: string; onClose: () => voi
               {row('Two-step verification', u.mfaEnabled ? 'on' : 'off')}{row('Joined', fmtDateTime(u.createdAt))}{row('Last sign-in', u.lastLoginAt ? fmtDateTime(u.lastLoginAt) : '—')}
               {u.doctor && row('Doctor', `MDCN ${u.doctor.mdcnLicenseNumber} · ${u.doctor.verificationStatus.toLowerCase()}${u.doctor.onDuty ? ' · on duty' : ''}`)}
             </dl>
-            {!!u.memberships.length && <div><h3 className="mb-1 text-sm font-semibold">Hospitals</h3><ul className="text-sm">{u.memberships.map((m) => <li key={m.hospitalId}>{m.hospital} · {m.role === 'ADMIN' ? 'manager' : m.role.toLowerCase()}{m.active ? '' : ' (left)'}</li>)}</ul></div>}
+            {!!u.memberships.length && <div><h3 className="mb-1 text-sm font-semibold">Hospitals</h3><ul className="text-sm">{u.memberships.map((m) => <li key={m.hospitalId}>{m.hospital} · {m.role === 'ADMIN' ? 'administrator' : m.role.toLowerCase()}{m.active ? '' : ' (left)'}</li>)}</ul></div>}
             <div className="grid grid-cols-2 gap-2 text-center text-sm">
               {[['Consultations (patient)', u.counts.consultationsAsPatient], ['Consultations (doctor)', u.counts.consultationsAsDoctor], ['Prescriptions issued', u.counts.prescriptionsIssued], ['Payments', u.counts.payments]].map(([k, v]) => <div key={k} className="rounded-lg bg-surface p-2"><p className="text-xl font-bold tabular-nums">{v}</p><p className="text-xs text-muted">{k}</p></div>)}
             </div>
@@ -107,13 +105,13 @@ function UserDrawer({ id, onClose, canManage }: { id: string; onClose: () => voi
               <h3 className="mb-1 text-sm font-semibold">Signed in on {u.sessions.length} device{u.sessions.length === 1 ? '' : 's'}</h3>
               <ul className="mb-2 space-y-1 text-xs text-muted">{u.sessions.map((s) => <li key={s.id}>{s.userAgent?.slice(0, 60) ?? 'Unknown device'} · {s.ip ?? '—'} · since {fmtDateTime(s.startedAt)}</li>)}</ul>
               {canManage && u.sessions.length > 0 && (
-                <div className="flex gap-2"><Input placeholder="Reason (recorded)" value={reason} onChange={(e) => setReason(e.target.value)} /><Button variant="danger" disabled={reason.trim().length < 3} loading={signOut.isPending} onClick={() => signOut.mutate()} className="whitespace-nowrap">Sign out everywhere</Button></div>
+                <div className="flex gap-2"><Input placeholder="Reason (recorded)" value={reason} onChange={(e) => setReason(e.target.value)} /><Button variant="danger" disabled={reason.trim().length < 3} loading={signOut.isPending} onClick={() => signOut.mutate(reason)} className="whitespace-nowrap">Sign out everywhere</Button></div>
               )}
             </div>
             <div>
               <h3 className="mb-1 text-sm font-semibold">Internal notes</h3>
               <p className="mb-2 text-xs text-muted">Visible to administrators only. Notes can't be edited or deleted.</p>
-              <div className="mb-3 flex gap-2"><Textarea value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. Called to confirm licence details" /><Button disabled={note.trim().length < 3} loading={addNote.isPending} onClick={() => addNote.mutate()}>Add</Button></div>
+              <div className="mb-3 flex gap-2"><Textarea value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. Called to confirm licence details" /><Button disabled={note.trim().length < 3} loading={addNote.isPending} onClick={() => addNote.mutate(note)}>Add</Button></div>
               <ul className="space-y-2">{u.notes.map((n) => <li key={n.id} className="rounded-lg bg-surface p-2 text-sm"><p className="whitespace-pre-wrap">{n.body}</p><p className="mt-1 text-xs text-muted">{n.author} · {fmtDateTime(n.createdAt)}</p></li>)}</ul>
             </div>
             <div>
@@ -128,19 +126,14 @@ function UserDrawer({ id, onClose, canManage }: { id: string; onClose: () => voi
 }
 
 export function AdminVerification() {
-  const qc = useQueryClient();
   const [tab, setTab] = useState<'hospitals' | 'doctors'>('hospitals');
+  const [closing, setClosing] = useState<{ id: string; name: string } | null>(null);
   const [status, setStatus] = useState<'PENDING' | 'VERIFIED' | 'REJECTED'>('PENDING');
-  const hospitals = useQuery({ queryKey: ['admin-hospitals', status], queryFn: async () => unwrap(await api.GET('/api/v1/admin/hospitals', { params: { query: { page: 1, pageSize: 100, status } } })) });
-  const doctors = useQuery({ queryKey: ['admin-doctors'], queryFn: async () => unwrap(await api.GET('/api/v1/admin/doctors/pending')) });
-  const decideHospital = useMutation({
-    mutationFn: async (v: { id: string; decision: 'VERIFIED' | 'REJECTED'; note?: string }) => unwrap(await api.POST('/api/v1/admin/hospitals/{id}/verification', { params: { path: { id: v.id } }, body: { decision: v.decision, note: v.note } })),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: ['admin-hospitals'] }), onError: (e) => toast.error(e.message),
-  });
-  const decideDoctor = useMutation({
-    mutationFn: async (v: { id: string; decision: 'VERIFIED' | 'REJECTED' }) => unwrap(await api.POST('/api/v1/admin/doctors/{id}/verification', { params: { path: { id: v.id } }, body: { decision: v.decision } })),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: ['admin-doctors'] }), onError: (e) => toast.error(e.message),
-  });
+  const hospitals = useAdminHospitals(status);
+  const doctors = usePendingDoctors();
+  const onError = (e: Error) => toast.error(e.message);
+  const decideHospital = useVerifyHospital({ onError });
+  const decideDoctor = useVerifyDoctorLicence({ onError });
   return (
     <Page wide>
       <PageHeader title="Verification" />
@@ -154,8 +147,9 @@ export function AdminVerification() {
                 <p className="font-semibold">{h.name}</p>
                 <p className="text-sm text-muted">Reg. {h.registrationNumber} · {h.state ?? '—'} · {h.email}</p>
                 <p className="mb-3 text-xs text-muted">Registered {fmtDateTime(h.createdAt)}</p>
-                <div className="mb-3 flex flex-wrap gap-2">{h.documentIds.length ? h.documentIds.map((d, i) => <button key={d} className="text-sm underline" onClick={async () => window.open(await fileUrl(d), '_blank', 'noopener')}>Document {i + 1}</button>) : <span className="text-xs text-orange-600">No documents uploaded</span>}</div>
+                <div className="mb-3 flex flex-wrap gap-2">{h.documentIds.length ? h.documentIds.map((d, i) => <button key={d} className="text-sm underline" onClick={async () => window.open(await filesService.url(d), '_blank', 'noopener')}>Document {i + 1}</button>) : <span className="text-xs text-orange-600">No documents uploaded</span>}</div>
                 {h.verificationStatus === 'PENDING' && <div className="flex gap-2"><Button onClick={() => decideHospital.mutate({ id: h.id, decision: 'VERIFIED' })}>Approve</Button><Button variant="secondary" onClick={() => { const note = prompt('Reason for rejection (sent to the hospital)') ?? undefined; decideHospital.mutate({ id: h.id, decision: 'REJECTED', note }); }}>Reject</Button></div>}
+                {h.verificationStatus === 'VERIFIED' && <Button variant="ghost" className="text-xs text-red-700" onClick={() => setClosing({ id: h.id, name: h.name })}>Close hospital…</Button>}
               </Card>
             ))}</div>
           )}
@@ -170,11 +164,30 @@ export function AdminVerification() {
           </Card>
         ))}</div>
       )}
+      {closing && <AdminCloseHospital hospital={closing} onClose={() => setClosing(null)} />}
     </Page>
   );
 }
 
-type UserAction = 'SUSPENDED' | 'ACTIVE' | 'MFA' | 'DELETE' | 'PROMOTE' | 'DEMOTE';
+/** Admin-side closure, e.g. a hospital that lost its licence. Same effect as the hospital closing itself. */
+function AdminCloseHospital({ hospital, onClose }: { hospital: { id: string; name: string }; onClose: () => void }) {
+  const [reason, setReason] = useState('');
+  const [typed, setTyped] = useState('');
+  const m = useCloseHospitalAsAdmin({ onSuccess: () => { toast.success(`${hospital.name} closed — recorded in the audit log`); onClose(); }, onError: (e) => toast.error(e.message) });
+  return (
+    <Modal open onClose={onClose} title={`Close ${hospital.name}`}>
+      <ul className="mb-4 list-disc space-y-1 rounded-lg bg-red-50 p-3 pl-7 text-sm text-red-800">
+        <li>All its doctors lose access through it; doctors with other hospitals keep those.</li>
+        <li>Open consultations go back to the queue. Patient consents to this hospital end.</li>
+        <li>Administrator accounts with no other hospital are closed, and everyone affected is emailed.</li>
+      </ul>
+      <Field label="Reason (recorded in the audit log and sent to the hospital)"><Textarea value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
+      <Field label={`Type the hospital name to confirm: ${hospital.name}`}><Input value={typed} onChange={(e) => setTyped(e.target.value)} /></Field>
+      <Button variant="danger" className="w-full" disabled={reason.trim().length < 3 || typed.trim().toLowerCase() !== hospital.name.trim().toLowerCase()} loading={m.isPending} onClick={() => m.mutate({ id: hospital.id, reason: reason.trim() })}>Close hospital</Button>
+    </Modal>
+  );
+}
+
 const ACTION_LABEL: Record<UserAction, string> = {
   SUSPENDED: 'Suspend account',
   ACTIVE: 'Reactivate account',
@@ -194,25 +207,14 @@ const ROLE_LABEL: Record<string, string> = {
 export function AdminUsers() {
   const me = useMe();
   const isSuper = me.role === 'SUPER_ADMIN';
-  const qc = useQueryClient();
   const [q, setQ] = useState('');
+  const [closeHospitals, setCloseHospitals] = useState(false);
   const [target, setTarget] = useState<{ id: string; name: string; action: UserAction } | null>(null);
   const [detail, setDetail] = useState<{ id: string; canManage: boolean } | null>(null);
   const [reason, setReason] = useState('');
-  const users = useQuery({ queryKey: ['admin-users', q], queryFn: async () => unwrap(await api.GET('/api/v1/admin/users', { params: { query: { page: 1, pageSize: 50, q: q || undefined } } })) });
-  const act = useMutation({
-    mutationFn: async () => {
-      if (!target) return;
-      const path = { params: { path: { id: target.id } }, body: { reason } };
-      switch (target.action) {
-        case 'MFA': return unwrap(await api.POST('/api/v1/admin/users/{id}/reset-mfa', path));
-        case 'DELETE': return unwrap(await api.POST('/api/v1/admin/users/{id}/delete', path));
-        case 'PROMOTE': return unwrap(await api.POST('/api/v1/admin/users/{id}/promote', path));
-        case 'DEMOTE': return unwrap(await api.POST('/api/v1/admin/users/{id}/demote', path));
-        default: return unwrap(await api.POST('/api/v1/admin/users/{id}/status', { params: { path: { id: target.id } }, body: { status: target.action, reason } }));
-      }
-    },
-    onSuccess: () => { toast.success('Done — recorded in the audit log'); setTarget(null); setReason(''); void qc.invalidateQueries({ queryKey: ['admin-users'] }); },
+  const users = useAdminUsers({ page: 1, pageSize: 50, q: q || undefined });
+  const act = useUserAction({
+    onSuccess: () => { toast.success('Done — recorded in the audit log'); setTarget(null); setReason(''); setCloseHospitals(false); },
     onError: (e) => toast.error(e.message),
   });
   const open = (u: { id: string; email: string }, action: UserAction) => setTarget({ id: u.id, name: u.email, action });
@@ -260,9 +262,14 @@ export function AdminUsers() {
       <Modal open={!!target} onClose={() => setTarget(null)} title={target ? ACTION_LABEL[target.action] : ''}>
         <p className="mb-1 text-sm">{target?.name}</p>
         {target?.action === 'PROMOTE' && <p className="mb-3 text-xs text-muted">They will be signed out and must set up two-step verification before using the admin console. Their clinical access ends while they are an admin.</p>}
-        {target?.action === 'DELETE' && <p className="mb-3 text-xs text-red-600">Personal details are erased and the user is signed out everywhere. Clinical records are kept as the law requires.</p>}
+        {target?.action === 'DELETE' && (
+          <>
+            <p className="mb-3 text-xs text-red-600">Personal details are erased and the user is signed out everywhere. A doctor's open consultations go back to the queue. Clinical records are kept as the law requires.</p>
+            <label className="mb-3 flex gap-2 text-xs"><input type="checkbox" className="mt-0.5 accent-red-600" checked={closeHospitals} onChange={(e) => setCloseHospitals(e.target.checked)} />If they are the only administrator of a hospital, also close that hospital (its doctors lose access through it).</label>
+          </>
+        )}
         <Field label="Reason (recorded in the audit log)"><Textarea value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
-        <Button className="w-full" variant={target?.action === 'SUSPENDED' || target?.action === 'DELETE' ? 'danger' : 'primary'} disabled={reason.trim().length < 3} loading={act.isPending} onClick={() => act.mutate()}>Confirm</Button>
+        <Button className="w-full" variant={target?.action === 'SUSPENDED' || target?.action === 'DELETE' ? 'danger' : 'primary'} disabled={reason.trim().length < 3} loading={act.isPending} onClick={() => target && act.mutate({ id: target.id, action: target.action, reason, closeHospitals })}>Confirm</Button>
       </Modal>
     </Page>
   );
@@ -276,7 +283,7 @@ export function AdminAudit() {
         scope="platform"
         showIntegrity
         exportPath="/api/v1/admin/audit/export"
-        load={async (query) => unwrap(await api.GET('/api/v1/admin/audit', { params: { query } }))}
+        load={adminService.audit}
       />
     </Page>
   );

@@ -1,11 +1,11 @@
 import type { ReactNode } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router';
 import { useTranslation } from 'react-i18next';
-import { useQuery } from '@tanstack/react-query';
 import { LuHouse, LuStethoscope, LuCalendar, LuPill, LuUser, LuUsers, LuBuilding2, LuShieldCheck, LuScrollText, LuBell, LuLayoutDashboard, LuInbox, LuChartLine } from 'react-icons/lu';
 import { HiSparkles } from 'react-icons/hi';
 import logo from '../assets/logo.png';
-import { api, unwrap, type Me } from '../api/client';
+import { type Me } from '../types/api';
+import { useUnreadCount } from '../hooks/account';
 import { useMe } from '../auth/AuthContext';
 import { cx } from '../ui';
 import { LanguagePicker } from './LanguagePicker';
@@ -59,7 +59,7 @@ export function AppShell() {
   const { t } = useTranslation();
   const items = navFor(me, t);
   const inChat = /^\/app\/consultations\/[^/]+/.test(useLocation().pathname);
-  const unread = useQuery({ queryKey: ['notifications', 'count'], queryFn: async () => unwrap(await api.GET('/api/v1/me/notifications', { params: { query: { pageSize: 1, unreadOnly: true } } })).unreadCount, refetchInterval: 60_000 });
+  const unread = useUnreadCount(true);
 
   return (
     <div className="flex h-full">

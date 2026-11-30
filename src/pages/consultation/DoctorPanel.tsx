@@ -1,19 +1,20 @@
 import { useState } from 'react';
 import { Link } from 'react-router';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'react-toastify';
-import { api, openAuthenticatedFile, unwrap, type EncounterDetail, type TriageLevel } from '../../api/client';
+import { clinicalService } from '../../services/care.service';
+import { useEncounterPrescriptions, useIssuePrescription, useOverrideTriage, useRegenerateSummary, useSummary } from '../../hooks/care';
+import { type EncounterDetail, type TriageLevel } from '../../types/api';
 import { Button, Field, Input, Select, Textarea, TriagePill, Modal, Spinner, fmtDateTime } from '../../ui';
 
 const listify = (xs: string[]) => (xs.length ? xs.join('; ') : '—');
 
 /** Right-hand panel for the doctor: AI handover note, triage, prescriptions, patient record. */
 export function DoctorPanel({ encounter }: { encounter: EncounterDetail }) {
-  const qc = useQueryClient();
   const id = encounter.id;
   const assigned = encounter.status === 'WITH_DOCTOR' || encounter.status === 'AWAITING_PAYMENT' || encounter.status === 'CLOSED';
-  const summary = useQuery({ queryKey: ['summary', id], queryFn: async () => unwrap(await api.GET('/api/v1/clinical/encounters/{id}/summary', { params: { path: { id }, query: { regenerate: false } } })) });
-  const rx = useQuery({ queryKey: ['rx', id], queryFn: async () => unwrap(await api.GET('/api/v1/clinical/encounters/{id}/prescriptions', { params: { path: { id } } })) });
+  const summary = useSummary(id);
+  const regenerate = useRegenerateSummary(id);
+  const rx = useEncounterPrescriptions(id);
   const [rxOpen, setRxOpen] = useState(false);
   const [triageOpen, setTriageOpen] = useState(false);
 
@@ -23,7 +24,7 @@ export function DoctorPanel({ encounter }: { encounter: EncounterDetail }) {
       <section>
         <div className="mb-2 flex items-center justify-between">
           <h2 className="font-semibold">Handover note</h2>
-          <button className="text-xs underline" onClick={async () => { await api.GET('/api/v1/clinical/encounters/{id}/summary', { params: { path: { id }, query: { regenerate: true } } }); void qc.invalidateQueries({ queryKey: ['summary', id] }); }}>Refresh</button>
+          <button className="text-xs underline" disabled={regenerate.isPending} onClick={() => regenerate.mutate()}>{regenerate.isPending ? 'Refreshing…' : 'Refresh'}</button>
         </div>
         {summary.isLoading ? <Spinner small /> : !s ? <p className="text-muted">No summary yet.</p> : (
           <dl className="space-y-2">
@@ -56,7 +57,7 @@ export function DoctorPanel({ encounter }: { encounter: EncounterDetail }) {
           {encounter.status === 'WITH_DOCTOR' && <button className="text-xs underline" onClick={() => setRxOpen(true)}>New</button>}
         </div>
         {rx.data?.length ? rx.data.map((p) => (
-          <button key={p.id} className="mb-1 block w-full rounded-md bg-surface p-2 text-left" onClick={() => void openAuthenticatedFile(`/api/v1/clinical/prescriptions/${p.id}/pdf`)}>
+          <button key={p.id} className="mb-1 block w-full rounded-md bg-surface p-2 text-left" onClick={() => void clinicalService.openPrescriptionPdf(p.id)}>
             {p.items.map((i) => i.drugName).join(', ')}<span className="block text-xs text-muted">{fmtDateTime(p.issuedAt)}{p.revokedAt ? ' · revoked' : ''}</span>
           </button>
         )) : <p className="text-muted">None yet.</p>}
@@ -71,38 +72,29 @@ export function DoctorPanel({ encounter }: { encounter: EncounterDetail }) {
 }
 
 function TriageModal({ open, onClose, encounterId }: { open: boolean; onClose: () => void; encounterId: string }) {
-  const qc = useQueryClient();
   const [level, setLevel] = useState<TriageLevel>('YELLOW');
   const [rationale, setRationale] = useState('');
-  const m = useMutation({
-    mutationFn: async () => unwrap(await api.POST('/api/v1/clinical/encounters/{id}/triage', { params: { path: { id: encounterId } }, body: { level, rationale } })),
-    onSuccess: () => { toast.success('Triage updated'); void qc.invalidateQueries({ queryKey: ['encounter', encounterId] }); void qc.invalidateQueries({ queryKey: ['summary', encounterId] }); onClose(); },
-    onError: (e) => toast.error(e.message),
-  });
+  const m = useOverrideTriage(encounterId, { onSuccess: () => { toast.success('Triage updated'); onClose(); }, onError: (e) => toast.error(e.message) });
   return (
     <Modal open={open} onClose={onClose} title="Change triage level">
       <Field label="Level"><Select value={level} onChange={(e) => setLevel(e.target.value as TriageLevel)}>{(['RED', 'ORANGE', 'YELLOW', 'GREEN'] as const).map((l) => <option key={l}>{l}</option>)}</Select></Field>
       <Field label="Reason"><Textarea value={rationale} onChange={(e) => setRationale(e.target.value)} /></Field>
-      <Button className="w-full" loading={m.isPending} onClick={() => m.mutate()} disabled={rationale.trim().length < 3}>Save</Button>
+      <Button className="w-full" loading={m.isPending} onClick={() => m.mutate({ level, rationale })} disabled={rationale.trim().length < 3}>Save</Button>
     </Modal>
   );
 }
 
 const emptyItem = { drugName: '', strength: '', dose: '', frequency: '', durationDays: '', instructions: '' };
 function PrescriptionModal({ open, onClose, encounterId }: { open: boolean; onClose: () => void; encounterId: string }) {
-  const qc = useQueryClient();
   const [items, setItems] = useState([{ ...emptyItem }]);
   const [notes, setNotes] = useState('');
-  const m = useMutation({
-    mutationFn: async () => unwrap(await api.POST('/api/v1/clinical/encounters/{id}/prescriptions', {
-      params: { path: { id: encounterId } },
-      body: {
-        notes: notes || undefined,
-        items: items.map((i) => ({ drugName: i.drugName, strength: i.strength || undefined, dose: i.dose, frequency: i.frequency, durationDays: i.durationDays ? Number(i.durationDays) : undefined, instructions: i.instructions || undefined })),
-      },
-    })),
-    onSuccess: () => { toast.success('Prescription issued'); void qc.invalidateQueries({ queryKey: ['rx', encounterId] }); setItems([{ ...emptyItem }]); setNotes(''); onClose(); },
+  const m = useIssuePrescription(encounterId, {
+    onSuccess: () => { toast.success('Prescription issued'); setItems([{ ...emptyItem }]); setNotes(''); onClose(); },
     onError: (e) => toast.error(e.message),
+  });
+  const issue = () => m.mutate({
+    notes: notes || undefined,
+    items: items.map((i) => ({ drugName: i.drugName, strength: i.strength || undefined, dose: i.dose, frequency: i.frequency, durationDays: i.durationDays ? Number(i.durationDays) : undefined, instructions: i.instructions || undefined })),
   });
   const set = (i: number, k: keyof typeof emptyItem, v: string) => setItems(items.map((it, j) => (j === i ? { ...it, [k]: v } : it)));
   return (
@@ -122,7 +114,7 @@ function PrescriptionModal({ open, onClose, encounterId }: { open: boolean; onCl
       ))}
       <button className="mb-4 text-sm underline" onClick={() => setItems([...items, { ...emptyItem }])}>+ Add another medicine</button>
       <Field label="Notes (optional)"><Textarea value={notes} onChange={(e) => setNotes(e.target.value)} /></Field>
-      <Button className="w-full" loading={m.isPending} disabled={items.some((i) => !i.drugName || !i.dose || !i.frequency)} onClick={() => m.mutate()}>Issue prescription</Button>
+      <Button className="w-full" loading={m.isPending} disabled={items.some((i) => !i.drugName || !i.dose || !i.frequency)} onClick={issue}>Issue prescription</Button>
     </Modal>
   );
 }

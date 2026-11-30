@@ -1,7 +1,7 @@
 import { LiveKitRoom, VideoConference, AudioConference, RoomAudioRenderer } from '@livekit/components-react';
 import '@livekit/components-styles';
 import { LuPhone } from 'react-icons/lu';
-import type { CallCredentials } from '../api/client';
+import type { CallCredentials } from '../types/api';
 
 /** Loaded on demand — LiveKit is large and most sessions never place a call. */
 export default function CallRoom({ call, onDisconnected }: { call: CallCredentials; onDisconnected: () => void }) {

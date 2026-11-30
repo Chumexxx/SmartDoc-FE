@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { fileUrl, type Message } from '../../api/client';
+import { filesService } from '../../services/files.service';
+import { type Message } from '../../types/api';
 import { cx } from '../../ui';
 
 function Attachment({ m }: { m: Message }) {
   const [url, setUrl] = useState<string | null>(null);
   const { t } = useTranslation();
   useEffect(() => {
-    if (m.attachment) void fileUrl(m.attachment.id).then(setUrl).catch(() => setUrl(null));
+    if (m.attachment) void filesService.url(m.attachment.id).then(setUrl).catch(() => setUrl(null));
   }, [m.attachment]);
   if (!m.attachment) return null;
   if (!url) return <p className="text-xs opacity-70">{m.type === 'VOICE_NOTE' ? t('chat.voiceNote') : m.type === 'VIDEO' ? t('chat.video') : t('chat.photo')}…</p>;

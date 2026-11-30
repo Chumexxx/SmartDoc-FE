@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useState, type ReactNode } from '
 import { io, type Socket } from 'socket.io-client';
 import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'react-toastify';
-import { API_ORIGIN, getAccessToken } from '../api/client';
+import { API_ORIGIN, getAccessToken } from '../api/http';
 import { useAuth } from '../auth/AuthContext';
 
 const Ctx = createContext<Socket | null>(null);

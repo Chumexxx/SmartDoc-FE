@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { Link, useParams } from 'react-router';
-import { useQuery } from '@tanstack/react-query';
 import { LuShieldCheck } from 'react-icons/lu';
-import { api, openAuthenticatedFile, unwrap } from '../../api/client';
+import { clinicalService } from '../../services/care.service';
+import { useMyPatients, usePatientRecord } from '../../hooks/care';
 import { Page } from '../../components/AppShell';
 import { Card, Empty, ErrorNote, Input, PageHeader, PageLoader, Pill, StatusPill, Tabs, TriagePill, fmtDateTime, timeAgo } from '../../ui';
 
@@ -11,7 +11,7 @@ const BASIS_SHORT = { TREATING_DOCTOR: 'Your patient', CARE_TEAM: 'Your hospital
 /** Doctors' "My patients": people they treated, plus patients who shared their full record with the doctor's hospital. */
 export function MyPatients() {
   const [q, setQ] = useState('');
-  const list = useQuery({ queryKey: ['my-patients', q], queryFn: async () => unwrap(await api.GET('/api/v1/clinical/patients', { params: { query: { q: q || undefined } } })) });
+  const list = useMyPatients(q);
   return (
     <Page wide>
       <PageHeader title="My patients" subtitle="Patients you are caring for (and for 30 days after their consultation closes), patients under your hospital’s care, and patients who shared their full record with your hospital. Every record you open is logged and the patient can see it." />
@@ -39,7 +39,7 @@ export function PatientRecord() {
   const { id = '' } = useParams();
   const [tab, setTab] = useState<'consultations' | 'prescriptions' | 'appointments'>('consultations');
   const [open, setOpen] = useState<string | null>(null);
-  const q = useQuery({ queryKey: ['patient-record', id], queryFn: async () => unwrap(await api.GET('/api/v1/clinical/patients/{id}', { params: { path: { id } } })) });
+  const q = usePatientRecord(id);
   if (q.isLoading) return <PageLoader />;
   if (q.error || !q.data) return <Page><ErrorNote error={q.error ?? new Error('Not found')} /></Page>;
   const { patient, profile, encounters, prescriptions, appointments, basisLabel, accessUntil } = q.data;
@@ -117,7 +117,7 @@ export function PatientRecord() {
               <li key={p.id} className="rounded-xl bg-surface p-4 text-sm">
                 <div className="flex justify-between gap-2"><p className="font-medium">Dr {p.doctor.firstName} {p.doctor.lastName} · {fmtDateTime(p.issuedAt)}</p>{p.revokedAt && <Pill tone="red">revoked</Pill>}</div>
                 <ul className="my-2">{p.items.map((i) => <li key={i.id}><b>{i.drugName}{i.strength ? ` ${i.strength}` : ''}</b> — {i.dose}, {i.frequency}{i.durationDays ? `, ${i.durationDays} days` : ''}</li>)}</ul>
-                <button className="text-xs underline" onClick={() => void openAuthenticatedFile(`/api/v1/clinical/prescriptions/${p.id}/pdf`)}>PDF</button>
+                <button className="text-xs underline" onClick={() => void clinicalService.openPrescriptionPdf(p.id)}>PDF</button>
               </li>
             ))}</ul>
           ))}

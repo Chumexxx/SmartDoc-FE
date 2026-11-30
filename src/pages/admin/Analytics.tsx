@@ -1,9 +1,9 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router';
-import { useQuery } from '@tanstack/react-query';
 import { toast } from 'react-toastify';
 import { LuDownload } from 'react-icons/lu';
-import { api, downloadAuthenticatedFile, unwrap } from '../../api/client';
+import { analyticsService } from '../../services/admin.service';
+import { useAnalytics } from '../../hooks/admin';
 import { Page } from '../../components/AppShell';
 import { Button, Card, Empty, ErrorNote, Input, PageHeader, PageLoader, Select, Tabs, cx, naira } from '../../ui';
 
@@ -259,9 +259,8 @@ function Heatmap({ grid }: { grid: number[][] }) {
 }
 
 function CsvButton({ table, q }: { table: 'timeseries' | 'funnel' | 'geography' | 'hospitals' | 'doctors' | 'revenue'; q: RangeQ }) {
-  const params = new URLSearchParams({ table, ...Object.fromEntries(Object.entries(q).filter(([, v]) => v)) });
   return (
-    <Button variant="ghost" className="text-xs" onClick={() => downloadAuthenticatedFile(`/api/v1/admin/analytics/export?${params}`, `smartdoc-${table}.csv`).catch((e: Error) => toast.error(e.message))}>
+    <Button variant="ghost" className="text-xs" onClick={() => analyticsService.exportTable(table, q).catch((e: Error) => toast.error(e.message))}>
       <LuDownload className="mr-1 inline" />CSV
     </Button>
   );
@@ -278,10 +277,9 @@ function Loadable<T>({ q, children }: { q: { isLoading: boolean; error: unknown;
 }
 
 // ─── Sections ──────────────────────────────────────────────────────────────
-const query = (q: RangeQ) => ({ params: { query: q } });
 
 function Overview({ q }: { q: RangeQ }) {
-  const r = useQuery({ queryKey: ['an-overview', q], enabled: ready(q), queryFn: async () => unwrap(await api.GET('/api/v1/admin/analytics/overview', query(q))) });
+  const r = useAnalytics('overview', q, ready(q));
   const [metric, setMetric] = useState<'consultations' | 'emergencies' | 'withDoctor' | 'revenueKobo'>('consultations');
   return (
     <Loadable q={r}>{(d) => (
@@ -308,7 +306,7 @@ function Overview({ q }: { q: RangeQ }) {
 }
 
 function Clinical({ q }: { q: RangeQ }) {
-  const r = useQuery({ queryKey: ['an-clinical', q], enabled: ready(q), queryFn: async () => unwrap(await api.GET('/api/v1/admin/analytics/clinical', query(q))) });
+  const r = useAnalytics('clinical', q, ready(q));
   return (
     <Loadable q={r}>{(d) => (
       <div className="grid gap-4 lg:grid-cols-2">
@@ -326,7 +324,7 @@ function Clinical({ q }: { q: RangeQ }) {
 }
 
 function Operations({ q }: { q: RangeQ }) {
-  const r = useQuery({ queryKey: ['an-ops', q], enabled: ready(q), queryFn: async () => unwrap(await api.GET('/api/v1/admin/analytics/operations', query(q))), refetchInterval: 60_000 });
+  const r = useAnalytics('operations', q, ready(q), 60_000);
   return (
     <Loadable q={r}>{(d) => (
       <div className="space-y-4">
@@ -366,7 +364,7 @@ function Operations({ q }: { q: RangeQ }) {
 }
 
 function Funnel({ q }: { q: RangeQ }) {
-  const r = useQuery({ queryKey: ['an-funnel', q], enabled: ready(q), queryFn: async () => unwrap(await api.GET('/api/v1/admin/analytics/funnel', query(q))) });
+  const r = useAnalytics('funnel', q, ready(q));
   return (
     <Loadable q={r}>{(d) => {
       const top = Math.max(d.steps[0]?.count.current ?? 0, 1);
@@ -388,7 +386,7 @@ function Funnel({ q }: { q: RangeQ }) {
 }
 
 function Geography({ q }: { q: RangeQ }) {
-  const r = useQuery({ queryKey: ['an-geo', q], enabled: ready(q), queryFn: async () => unwrap(await api.GET('/api/v1/admin/analytics/geography', query(q))) });
+  const r = useAnalytics('geography', q, ready(q));
   return (
     <Loadable q={r}>{(d) => (
       <div className="grid gap-4 lg:grid-cols-3">
@@ -409,7 +407,7 @@ function Geography({ q }: { q: RangeQ }) {
 }
 
 function Leaderboards({ q }: { q: RangeQ }) {
-  const r = useQuery({ queryKey: ['an-boards', q], enabled: ready(q), queryFn: async () => unwrap(await api.GET('/api/v1/admin/analytics/leaderboards', query(q))) });
+  const r = useAnalytics('leaderboards', q, ready(q));
   return (
     <Loadable q={r}>{(d) => (
       <div className="space-y-4">
@@ -435,7 +433,7 @@ function Leaderboards({ q }: { q: RangeQ }) {
 }
 
 function Revenue({ q }: { q: RangeQ }) {
-  const r = useQuery({ queryKey: ['an-revenue', q], enabled: ready(q), queryFn: async () => unwrap(await api.GET('/api/v1/admin/analytics/revenue', query(q))) });
+  const r = useAnalytics('revenue', q, ready(q));
   return (
     <Loadable q={r}>{(d) => (
       <>
@@ -462,7 +460,7 @@ export function AdminAnalytics() {
   const tab = (sp.get('tab') as Tab) in TABS ? (sp.get('tab') as Tab) : 'overview';
   const items = useMemo(() => (Object.keys(TABS) as Tab[]).map((value) => ({ value, label: TABS[value] })), []);
   // Read the resolved range from whichever section is cached for the toolbar caption.
-  const head = useQuery({ queryKey: ['an-overview', q], enabled: ready(q), queryFn: async () => unwrap(await api.GET('/api/v1/admin/analytics/overview', query(q))) });
+  const head = useAnalytics('overview', q, ready(q));
   return (
     <Page wide>
       <PageHeader title="Analytics" subtitle="Aggregated platform activity. No patient can be identified from these figures, and clinical content is never shown here." />

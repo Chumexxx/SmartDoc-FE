@@ -2,7 +2,10 @@ import { Fragment, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { toast } from 'react-toastify';
 import { LuShieldCheck, LuShieldAlert, LuDownload, LuChevronDown, LuChevronRight } from 'react-icons/lu';
-import { api, downloadAuthenticatedFile, unwrap, type paths } from '../api/client';
+import { type paths } from '../types/api';
+import { filesService } from '../services/files.service';
+import { useAuditIntegrity } from '../hooks/admin';
+import { keys } from '../hooks/keys';
 import { Button, Empty, ErrorNote, Input, PageLoader, Pill, Select, cx, fmtDateTime } from '../ui';
 
 type AuditPage = paths['/api/v1/admin/audit']['get']['responses'][200]['content']['application/json'];
@@ -35,13 +38,8 @@ export function AuditViewer({ scope, load, showIntegrity, exportPath }: { scope:
   const [open, setOpen] = useState<string | null>(null);
   const pageSize = 50;
   const query: AuditQuery = { actor: f.actor || undefined, patient: f.patient || undefined, action: f.action || undefined, from: toIso(f.from), to: toIso(f.to, true), clinicalOnly: f.clinicalOnly || undefined, page, pageSize };
-  const q = useQuery({ queryKey: ['audit', scope, query], queryFn: () => load(query) });
-  const integrity = useQuery({
-    queryKey: ['audit-verify'],
-    enabled: !!showIntegrity,
-    queryFn: async () => unwrap(await api.GET('/api/v1/admin/audit/verify')),
-    refetchOnWindowFocus: false,
-  });
+  const q = useQuery({ queryKey: keys.audit(scope, query), queryFn: () => load(query) });
+  const integrity = useAuditIntegrity(!!showIntegrity);
   const set = (k: keyof typeof f, v: string | boolean) => { setF({ ...f, [k]: v }); setPage(1); };
   const pages = q.data ? Math.max(1, Math.ceil(q.data.total / pageSize)) : 1;
 
@@ -72,7 +70,7 @@ export function AuditViewer({ scope, load, showIntegrity, exportPath }: { scope:
           {exportPath && (
             <Button variant="secondary" className="text-xs" onClick={() => {
               const params = new URLSearchParams(Object.entries(query).filter(([k, v]) => v !== undefined && k !== 'page' && k !== 'pageSize').map(([k, v]) => [k, String(v)]));
-              downloadAuthenticatedFile(`${exportPath}?${params}`, `smartdoc-audit-${new Date().toISOString().slice(0, 10)}.csv`).catch((e: Error) => toast.error(e.message));
+              filesService.download(`${exportPath}?${params}`, `smartdoc-audit-${new Date().toISOString().slice(0, 10)}.csv`).catch((e: Error) => toast.error(e.message));
             }}><LuDownload /> CSV</Button>
           )}
         </div>

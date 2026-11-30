@@ -1,11 +1,14 @@
 import createClient, { type Middleware } from 'openapi-fetch';
-import type { components, paths } from './schema';
-
-export type { paths, components };
+import type { paths } from './schema';
+import type { Me } from '../types/api';
+import { ApiError, unwrap, type ErrorBody } from './errors';
 
 export const API_ORIGIN = import.meta.env.VITE_API_URL ?? '';
 
 /**
+ * HTTP infrastructure: the typed OpenAPI client, the in-memory access token, silent refresh, uploads and
+ * authenticated downloads. Pages never use this directly; they go through src/services.
+ *
  * The access token lives only in memory (never localStorage) so injected scripts can't read it from
  * storage. The long-lived refresh token is an httpOnly cookie the browser sends to /api/v1/auth only.
  */
@@ -29,25 +32,7 @@ export interface SessionPayload {
   mfaSetupRequired: boolean;
   user: Me;
 }
-/** Response types are read straight from the generated OpenAPI paths, so they track the server. */
-type Json<P extends keyof paths, M extends keyof paths[P], S extends number = 200> = paths[P][M] extends {
-  responses: { [K in S]: { content: { 'application/json': infer T } } };
-}
-  ? T
-  : never;
-export type Me = Json<'/api/v1/me', 'get'>;
-export type EncounterDetail = Json<'/api/v1/encounters/{id}', 'get'>;
-export type EncounterSummary = Json<'/api/v1/encounters', 'get'>[number];
-export type Message = Json<'/api/v1/encounters/{id}/messages', 'get'>[number];
-export type SendResult = Json<'/api/v1/encounters/{id}/messages', 'post'>;
-export type QueueItem = Json<'/api/v1/clinical/queue', 'get'>[number];
-export type Summary = NonNullable<Json<'/api/v1/clinical/encounters/{id}/summary', 'get'>>;
-export type Prescription = Json<'/api/v1/clinical/prescriptions', 'get'>[number];
-export type Appointment = Json<'/api/v1/appointments', 'get'>[number];
-export type PatientProfile = Json<'/api/v1/me/patient-profile', 'get'>;
-export type CallCredentials = Json<'/api/v1/clinical/calls/{id}/join', 'post'>;
-export type TriageLevel = 'RED' | 'ORANGE' | 'YELLOW' | 'GREEN';
-export type Language = 'en' | 'pcm' | 'yo' | 'ha' | 'ig';
+
 
 let refreshing: Promise<SessionPayload | null> | null = null;
 
@@ -99,38 +84,6 @@ const fetchWithRefresh: typeof fetch = async (input, init) => {
 
 export const api = createClient<paths>({ baseUrl: API_ORIGIN, fetch: fetchWithRefresh });
 api.use(auth);
-
-export class ApiError extends Error {
-  constructor(
-    public status: number,
-    public code: string,
-    message: string,
-    public details?: unknown,
-  ) {
-    super(message);
-  }
-}
-
-interface ErrorBody {
-  error?: { code?: string; message?: string; details?: unknown };
-}
-
-/** Turn an openapi-fetch result into data or a thrown ApiError with the server's message. */
-export function unwrap<T>(r: { data?: T; error?: unknown; response: Response }): T {
-  if (r.error !== undefined || !r.response.ok) {
-    const e = (r.error ?? {}) as ErrorBody;
-    throw new ApiError(r.response.status, e.error?.code ?? 'ERROR', e.error?.message ?? 'Something went wrong. Please try again.', e.error?.details);
-  }
-  return r.data as T;
-}
-
-/** Field-level validation messages from a 400 response, keyed by field path. */
-export function fieldErrors(err: unknown): Record<string, string> {
-  if (!(err instanceof ApiError) || !Array.isArray(err.details)) return {};
-  const out: Record<string, string> = {};
-  for (const d of err.details as { path?: string; message?: string }[]) if (d.path && d.message) out[d.path] ??= d.message;
-  return out;
-}
 
 /** Multipart uploads (voice notes, photos, rosters) bypass openapi-fetch's JSON body handling. */
 export async function upload<T>(path: string, form: FormData): Promise<T> {

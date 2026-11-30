@@ -1,12 +1,13 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { useTranslation } from 'react-i18next';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'react-toastify';
 import { HiSparkles } from 'react-icons/hi';
 import { RxAvatar } from 'react-icons/rx';
 import hero from '../../assets/humanhealth.png';
-import { api, openAuthenticatedFile, unwrap } from '../../api/client';
+import { clinicalService } from '../../services/care.service';
+import { useAddSlots, useAppointments, useBookAppointment, useChangeAppointment, useDoctors, useEncounters, usePrescriptions, useRemoveSlot, useSlots, useStartConsultation as useStartConsultationMutation } from '../../hooks/care';
+import { useMarkAllRead, useNotifications } from '../../hooks/account';
 import { useMe } from '../../auth/AuthContext';
 import { Page } from '../../components/AppShell';
 import { Button, Card, Empty, ErrorNote, Field, Input, PageHeader, PageLoader, Pill, Select, StatusPill, TriagePill, fmtDateTime, timeAgo } from '../../ui';
@@ -14,19 +15,16 @@ import { Button, Card, Empty, ErrorNote, Field, Input, PageHeader, PageLoader, P
 function useStartConsultation() {
   const navigate = useNavigate();
   const { i18n } = useTranslation();
-  return useMutation({
-    mutationFn: async () => unwrap(await api.POST('/api/v1/encounters', { body: { channel: 'WEB', language: i18n.language as 'en' } })),
-    onSuccess: (e) => navigate(`/app/consultations/${e.id}`),
-    onError: (e) => toast.error(e.message),
-  });
+  const m = useStartConsultationMutation({ onSuccess: (e) => navigate(`/app/consultations/${e.id}`), onError: (e) => toast.error(e.message) });
+  return { isPending: m.isPending, mutate: () => m.mutate({ channel: 'WEB', language: i18n.language as 'en' }) };
 }
 
 export function PatientHome() {
   const me = useMe();
   const { t } = useTranslation();
   const start = useStartConsultation();
-  const list = useQuery({ queryKey: ['encounters', 'recent'], queryFn: async () => unwrap(await api.GET('/api/v1/encounters', { params: { query: { page: 1, pageSize: 5 } } })) });
-  const appts = useQuery({ queryKey: ['appointments'], queryFn: async () => unwrap(await api.GET('/api/v1/appointments', { params: { query: { upcoming: true } } })) });
+  const list = useEncounters({ page: 1, pageSize: 5 }, 'recent');
+  const appts = useAppointments();
 
   return (
     <Page>
@@ -76,7 +74,7 @@ export function ConsultationList() {
   const { t } = useTranslation();
   const [active, setActive] = useState<'open' | 'closed'>('open');
   const start = useStartConsultation();
-  const q = useQuery({ queryKey: ['encounters', active], queryFn: async () => unwrap(await api.GET('/api/v1/encounters', { params: { query: { page: 1, pageSize: 50, active: active === 'open' } } })) });
+  const q = useEncounters({ page: 1, pageSize: 50, active: active === 'open' }, active);
   return (
     <Page>
       <PageHeader title={me.role === 'DOCTOR' ? 'My cases' : t('nav.consultations')} action={me.role === 'PATIENT' ? <Button loading={start.isPending} onClick={() => start.mutate()}>{t('patient.startNow')} <HiSparkles /></Button> : undefined} />
@@ -105,7 +103,7 @@ export function ConsultationList() {
 
 export function PrescriptionsPage() {
   const { t } = useTranslation();
-  const q = useQuery({ queryKey: ['prescriptions'], queryFn: async () => unwrap(await api.GET('/api/v1/clinical/prescriptions')) });
+  const q = usePrescriptions();
   return (
     <Page>
       <PageHeader title={t('nav.prescriptions')} />
@@ -118,7 +116,7 @@ export function PrescriptionsPage() {
                 {p.revokedAt && <Pill tone="red">{t('prescriptions.revoked')}</Pill>}
               </div>
               <ul className="mb-3 space-y-1 text-sm">{p.items.map((i) => <li key={i.id}><b>{i.drugName}{i.strength ? ` ${i.strength}` : ''}</b> — {i.dose}, {i.frequency}{i.durationDays ? `, ${i.durationDays} days` : ''}</li>)}</ul>
-              <Button variant="secondary" className="w-full" onClick={() => void openAuthenticatedFile(`/api/v1/clinical/prescriptions/${p.id}/pdf`)}>{t('prescriptions.download')}</Button>
+              <Button variant="secondary" className="w-full" onClick={() => void clinicalService.openPrescriptionPdf(p.id)}>{t('prescriptions.download')}</Button>
             </Card>
           ))}
         </div>
@@ -130,13 +128,8 @@ export function PrescriptionsPage() {
 export function AppointmentsPage() {
   const me = useMe();
   const { t } = useTranslation();
-  const qc = useQueryClient();
-  const q = useQuery({ queryKey: ['appointments'], queryFn: async () => unwrap(await api.GET('/api/v1/appointments', { params: { query: { upcoming: true } } })) });
-  const cancel = useMutation({
-    mutationFn: async ({ id, status }: { id: string; status: 'CANCELLED' | 'COMPLETED' | 'NO_SHOW' }) => unwrap(await api.PATCH('/api/v1/appointments/{id}', { params: { path: { id } }, body: { status } })),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: ['appointments'] }),
-    onError: (e) => toast.error(e.message),
-  });
+  const q = useAppointments();
+  const cancel = useChangeAppointment({ onError: (e) => toast.error(e.message) });
   return (
     <Page>
       <PageHeader title={me.role === 'DOCTOR' ? 'Schedule' : t('nav.appointments')} />
@@ -166,16 +159,11 @@ export function AppointmentsPage() {
 
 function BookAppointment() {
   const { t } = useTranslation();
-  const qc = useQueryClient();
   const [doctorId, setDoctorId] = useState('');
   const [reason, setReason] = useState('');
-  const doctors = useQuery({ queryKey: ['doctors'], queryFn: async () => unwrap(await api.GET('/api/v1/doctors', { params: { query: {} } })) });
-  const slots = useQuery({ queryKey: ['slots', doctorId], enabled: !!doctorId, queryFn: async () => unwrap(await api.GET('/api/v1/doctors/{id}/availability', { params: { path: { id: doctorId } } })) });
-  const book = useMutation({
-    mutationFn: async (slotId: string) => unwrap(await api.POST('/api/v1/appointments', { body: { slotId, reason: reason || undefined } })),
-    onSuccess: () => { toast.success('Appointment booked'); void qc.invalidateQueries({ queryKey: ['appointments'] }); void qc.invalidateQueries({ queryKey: ['slots', doctorId] }); },
-    onError: (e) => toast.error(e.message),
-  });
+  const doctors = useDoctors();
+  const slots = useSlots(doctorId);
+  const book = useBookAppointment({ onSuccess: () => toast.success('Appointment booked'), onError: (e) => toast.error(e.message) });
   return (
     <Card>
       <h2 className="mb-4 font-semibold">{t('appointments.book')}</h2>
@@ -191,7 +179,7 @@ function BookAppointment() {
           <p className="mb-2 text-sm font-medium">{t('appointments.chooseSlot')}</p>
           {slots.isLoading ? <PageLoader /> : !slots.data?.filter((s) => !s.booked).length ? <p className="text-sm text-muted">No open times in the next 30 days.</p> : (
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-              {slots.data.filter((s) => !s.booked).map((s) => <Button key={s.id} variant="secondary" className="text-xs" loading={book.isPending && book.variables === s.id} onClick={() => book.mutate(s.id)}>{fmtDateTime(s.startsAt)}</Button>)}
+              {slots.data.filter((s) => !s.booked).map((s) => <Button key={s.id} variant="secondary" className="text-xs" loading={book.isPending && book.variables?.slotId === s.id} onClick={() => book.mutate({ slotId: s.id, reason: reason || undefined })}>{fmtDateTime(s.startsAt)}</Button>)}
             </div>
           )}
         </>
@@ -201,26 +189,21 @@ function BookAppointment() {
 }
 
 function Availability() {
-  const qc = useQueryClient();
   const me = useMe();
   const [date, setDate] = useState('');
   const [start, setStart] = useState('09:00');
   const [count, setCount] = useState(4);
   const [mins, setMins] = useState(30);
-  const slots = useQuery({ queryKey: ['slots', me.id], queryFn: async () => unwrap(await api.GET('/api/v1/doctors/{id}/availability', { params: { path: { id: me.id } } })) });
-  const add = useMutation({
-    mutationFn: async () => {
+  const slots = useSlots(me.id);
+  const addSlots = useAddSlots(me.id, { onSuccess: () => toast.success('Slots added'), onError: (e) => toast.error(e.message) });
+  const add = {
+    isPending: addSlots.isPending,
+    mutate: () => {
       const first = new Date(`${date}T${start}:00`);
-      const list = Array.from({ length: count }, (_, i) => ({ startsAt: new Date(first.getTime() + i * mins * 60_000).toISOString(), endsAt: new Date(first.getTime() + (i + 1) * mins * 60_000).toISOString() }));
-      return unwrap(await api.POST('/api/v1/doctors/me/availability', { body: { slots: list } }));
+      addSlots.mutate(Array.from({ length: count }, (_, i) => ({ startsAt: new Date(first.getTime() + i * mins * 60_000).toISOString(), endsAt: new Date(first.getTime() + (i + 1) * mins * 60_000).toISOString() })));
     },
-    onSuccess: () => { toast.success('Slots added'); void qc.invalidateQueries({ queryKey: ['slots', me.id] }); },
-    onError: (e) => toast.error(e.message),
-  });
-  const remove = useMutation({
-    mutationFn: async (id: string) => unwrap(await api.DELETE('/api/v1/doctors/me/availability/{id}', { params: { path: { id } } })),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: ['slots', me.id] }),
-  });
+  };
+  const remove = useRemoveSlot(me.id, { onError: (e) => toast.error(e.message) });
   return (
     <Card>
       <h2 className="mb-4 font-semibold">My availability</h2>
@@ -245,10 +228,9 @@ function Availability() {
 
 export function NotificationsPage() {
   const { t } = useTranslation();
-  const qc = useQueryClient();
   const navigate = useNavigate();
-  const q = useQuery({ queryKey: ['notifications', 'list'], queryFn: async () => unwrap(await api.GET('/api/v1/me/notifications', { params: { query: { page: 1, pageSize: 50, unreadOnly: false } } })) });
-  const readAll = useMutation({ mutationFn: async () => unwrap(await api.POST('/api/v1/me/notifications/read', { body: {} })), onSuccess: () => void qc.invalidateQueries({ queryKey: ['notifications'] }) });
+  const q = useNotifications();
+  const readAll = useMarkAllRead();
   return (
     <Page>
       <PageHeader title={t('nav.notifications')} action={<Button variant="secondary" onClick={() => readAll.mutate()}>Mark all read</Button>} />

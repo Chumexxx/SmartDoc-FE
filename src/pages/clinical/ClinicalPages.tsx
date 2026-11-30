@@ -1,7 +1,8 @@
 import { Link, useNavigate } from 'react-router';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'react-toastify';
-import { api, unwrap } from '../../api/client';
+import { keys } from '../../hooks/keys';
+import { useAcceptCase, useEncounters, useQueue, useSetDuty } from '../../hooks/care';
 import { useAuth, useMe } from '../../auth/AuthContext';
 import { Page } from '../../components/AppShell';
 import { Button, Empty, ErrorNote, PageHeader, PageLoader, Pill, StatusPill, TriagePill, cx, timeAgo } from '../../ui';
@@ -11,13 +12,12 @@ export function DoctorQueue() {
   const { reloadUser } = useAuth();
   const qc = useQueryClient();
   const navigate = useNavigate();
-  const queue = useQuery({ queryKey: ['queue'], queryFn: async () => unwrap(await api.GET('/api/v1/clinical/queue')), refetchInterval: 30_000 });
-  const mine = useQuery({ queryKey: ['encounters', 'open'], queryFn: async () => unwrap(await api.GET('/api/v1/encounters', { params: { query: { page: 1, pageSize: 20, active: true } } })) });
-  const duty = useMutation({ mutationFn: async (onDuty: boolean) => unwrap(await api.POST('/api/v1/doctors/me/duty', { body: { onDuty } })), onSuccess: () => void reloadUser(), onError: (e) => toast.error(e.message) });
-  const accept = useMutation({
-    mutationFn: async (id: string) => unwrap(await api.POST('/api/v1/clinical/encounters/{id}/accept', { params: { path: { id } } })),
-    onSuccess: (_r, id) => { void qc.invalidateQueries({ queryKey: ['queue'] }); navigate(`/app/consultations/${id}`); },
-    onError: (e) => { toast.error(e.message); void qc.invalidateQueries({ queryKey: ['queue'] }); },
+  const queue = useQueue();
+  const mine = useEncounters({ page: 1, pageSize: 20, active: true }, 'open');
+  const duty = useSetDuty({ onSuccess: () => void reloadUser(), onError: (e) => toast.error(e.message) });
+  const accept = useAcceptCase({
+    onSuccess: (_r, id) => navigate(`/app/consultations/${id}`),
+    onError: (e) => { toast.error(e.message); void qc.invalidateQueries({ queryKey: keys.queue }); },
   });
   const verified = me.doctor?.verificationStatus === 'VERIFIED';
 
