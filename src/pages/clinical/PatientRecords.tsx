@@ -6,7 +6,7 @@ import { api, openAuthenticatedFile, unwrap } from '../../api/client';
 import { Page } from '../../components/AppShell';
 import { Card, Empty, ErrorNote, Input, PageHeader, PageLoader, Pill, StatusPill, Tabs, TriagePill, fmtDateTime, timeAgo } from '../../ui';
 
-const BASIS_SHORT = { TREATING_DOCTOR: 'Your patient', HOSPITAL_CONSENT: 'Shared with your hospital', PENDING_CASE: 'Waiting case', SELF: 'You' } as const;
+const BASIS_SHORT = { TREATING_DOCTOR: 'Your patient', CARE_TEAM: 'Your hospital’s patient', HOSPITAL_CONSENT: 'Shared with your hospital', PENDING_CASE: 'Waiting case', SELF: 'You' } as const;
 
 /** Doctors' "My patients": people they treated, plus patients who shared their full record with the doctor's hospital. */
 export function MyPatients() {
@@ -14,7 +14,7 @@ export function MyPatients() {
   const list = useQuery({ queryKey: ['my-patients', q], queryFn: async () => unwrap(await api.GET('/api/v1/clinical/patients', { params: { query: { q: q || undefined } } })) });
   return (
     <Page wide>
-      <PageHeader title="My patients" subtitle="Patients you have treated, and patients who chose to share their full record with your hospital. Every record you open is logged and the patient can see it." />
+      <PageHeader title="My patients" subtitle="Patients you are caring for (and for 30 days after their consultation closes), patients under your hospital’s care, and patients who shared their full record with your hospital. Every record you open is logged and the patient can see it." />
       <Input placeholder="Search by name" value={q} onChange={(e) => setQ(e.target.value)} className="mb-4 max-w-sm" />
       {list.isLoading ? <PageLoader /> : list.error ? <ErrorNote error={list.error} /> : !list.data?.length ? <Empty>No patients yet. Patients appear here once you take their case or they share their record with your hospital.</Empty> : (
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -42,7 +42,7 @@ export function PatientRecord() {
   const q = useQuery({ queryKey: ['patient-record', id], queryFn: async () => unwrap(await api.GET('/api/v1/clinical/patients/{id}', { params: { path: { id } } })) });
   if (q.isLoading) return <PageLoader />;
   if (q.error || !q.data) return <Page><ErrorNote error={q.error ?? new Error('Not found')} /></Page>;
-  const { patient, profile, encounters, prescriptions, appointments, basisLabel } = q.data;
+  const { patient, profile, encounters, prescriptions, appointments, basisLabel, accessUntil } = q.data;
   const row = (k: string, v: string | number | null | undefined) => <div className="flex justify-between gap-4 py-1.5 text-sm"><dt className="text-muted">{k}</dt><dd className="text-right">{v ?? '—'}</dd></div>;
 
   return (
@@ -50,7 +50,7 @@ export function PatientRecord() {
       <PageHeader title={`${patient.firstName} ${patient.lastName}`} />
       <div className="mb-6 flex items-center gap-3 rounded-xl bg-green-50 p-3 text-sm text-green-900">
         <LuShieldCheck className="shrink-0 text-xl" />
-        <p><b>Access basis:</b> {basisLabel}. This view has been recorded in the audit trail and is visible to the patient.</p>
+        <p><b>Access basis:</b> {basisLabel}. {accessUntil ? <>Access ends <b>{fmtDateTime(accessUntil)}</b> unless the patient is seen again. </> : null}This view is recorded in the audit trail and visible to the patient. The full history below includes every hospital and doctor.</p>
       </div>
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="space-y-6">
