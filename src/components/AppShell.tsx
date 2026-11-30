@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { useQuery } from '@tanstack/react-query';
-import { LuHouse, LuStethoscope, LuCalendar, LuPill, LuUser, LuUsers, LuBuilding2, LuShieldCheck, LuScrollText, LuBell, LuLayoutDashboard, LuInbox } from 'react-icons/lu';
+import { LuHouse, LuStethoscope, LuCalendar, LuPill, LuUser, LuUsers, LuBuilding2, LuShieldCheck, LuScrollText, LuBell, LuLayoutDashboard, LuInbox, LuChartLine } from 'react-icons/lu';
 import { HiSparkles } from 'react-icons/hi';
 import logo from '../assets/logo.png';
 import { api, unwrap, type Me } from '../api/client';
@@ -45,6 +45,7 @@ function navFor(me: Me, t: (k: string) => string): NavItem[] {
     case 'SUPER_ADMIN':
       return [
         { to: '/app', label: 'Overview', icon: <LuLayoutDashboard />, end: true },
+        { to: '/app/admin/analytics', label: 'Analytics', icon: <LuChartLine /> },
         { to: '/app/admin/verification', label: 'Verification', icon: <LuShieldCheck /> },
         { to: '/app/admin/users', label: 'Users', icon: <LuUsers /> },
         { to: '/app/admin/audit', label: 'Audit', icon: <LuScrollText /> },
