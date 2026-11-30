@@ -5,6 +5,7 @@ import { api, fileUrl, unwrap } from '../../api/client';
 import { Page } from '../../components/AppShell';
 import { Button, Card, Empty, ErrorNote, Input, Modal, PageHeader, PageLoader, Pill, Select, Tabs, Field, Textarea, fmtDateTime, cx } from '../../ui';
 import { AuditTable } from '../hospital/HospitalPages';
+import { useMe } from '../../auth/AuthContext';
 
 export function AdminOverview() {
   const q = useQuery({ queryKey: ['admin-stats'], queryFn: async () => unwrap(await api.GET('/api/v1/admin/stats')), refetchInterval: 60_000 });
@@ -72,50 +73,93 @@ export function AdminVerification() {
   );
 }
 
+type UserAction = 'SUSPENDED' | 'ACTIVE' | 'MFA' | 'DELETE' | 'PROMOTE' | 'DEMOTE';
+const ACTION_LABEL: Record<UserAction, string> = {
+  SUSPENDED: 'Suspend account',
+  ACTIVE: 'Reactivate account',
+  MFA: 'Reset two-step verification',
+  DELETE: 'Delete account',
+  PROMOTE: 'Make administrator',
+  DEMOTE: 'Remove administrator',
+};
+const ROLE_LABEL: Record<string, string> = {
+  PATIENT: 'Patient', DOCTOR: 'Doctor', HOSPITAL_ADMIN: 'Hospital admin', HOSPITAL_STAFF: 'Hospital staff', PLATFORM_ADMIN: 'Admin', SUPER_ADMIN: 'Super admin',
+};
+
+/**
+ * Mirrors the API's rules so people only see buttons they can use:
+ * the super admin is untouchable here; only the super admin can manage admins or promote anyone.
+ */
 export function AdminUsers() {
+  const me = useMe();
+  const isSuper = me.role === 'SUPER_ADMIN';
   const qc = useQueryClient();
   const [q, setQ] = useState('');
-  const [target, setTarget] = useState<{ id: string; name: string; action: 'SUSPENDED' | 'ACTIVE' | 'MFA' } | null>(null);
+  const [target, setTarget] = useState<{ id: string; name: string; action: UserAction } | null>(null);
   const [reason, setReason] = useState('');
   const users = useQuery({ queryKey: ['admin-users', q], queryFn: async () => unwrap(await api.GET('/api/v1/admin/users', { params: { query: { page: 1, pageSize: 50, q: q || undefined } } })) });
   const act = useMutation({
     mutationFn: async () => {
       if (!target) return;
-      if (target.action === 'MFA') return unwrap(await api.POST('/api/v1/admin/users/{id}/reset-mfa', { params: { path: { id: target.id } }, body: { reason } }));
-      return unwrap(await api.POST('/api/v1/admin/users/{id}/status', { params: { path: { id: target.id } }, body: { status: target.action, reason } }));
+      const path = { params: { path: { id: target.id } }, body: { reason } };
+      switch (target.action) {
+        case 'MFA': return unwrap(await api.POST('/api/v1/admin/users/{id}/reset-mfa', path));
+        case 'DELETE': return unwrap(await api.POST('/api/v1/admin/users/{id}/delete', path));
+        case 'PROMOTE': return unwrap(await api.POST('/api/v1/admin/users/{id}/promote', path));
+        case 'DEMOTE': return unwrap(await api.POST('/api/v1/admin/users/{id}/demote', path));
+        default: return unwrap(await api.POST('/api/v1/admin/users/{id}/status', { params: { path: { id: target.id } }, body: { status: target.action, reason } }));
+      }
     },
-    onSuccess: () => { toast.success('Done'); setTarget(null); setReason(''); void qc.invalidateQueries({ queryKey: ['admin-users'] }); },
+    onSuccess: () => { toast.success('Done — recorded in the audit log'); setTarget(null); setReason(''); void qc.invalidateQueries({ queryKey: ['admin-users'] }); },
     onError: (e) => toast.error(e.message),
   });
+  const open = (u: { id: string; email: string }, action: UserAction) => setTarget({ id: u.id, name: u.email, action });
+
   return (
     <Page wide>
-      <PageHeader title="Users" subtitle={users.data ? `${users.data.total} accounts` : undefined} />
+      <PageHeader title="Users" subtitle={isSuper ? 'You are the super admin: you can promote users to administrator and manage administrators.' : users.data ? `${users.data.total} accounts` : undefined} />
       <Input placeholder="Search name or email" value={q} onChange={(e) => setQ(e.target.value)} className="mb-4 max-w-sm" />
       {users.isLoading ? <PageLoader /> : (
         <div className="overflow-x-auto rounded-xl bg-surface">
-          <table className="w-full min-w-[720px] text-left text-sm">
+          <table className="w-full min-w-[820px] text-left text-sm">
             <thead className="text-xs text-muted"><tr><th className="p-3">Name</th><th className="p-3">Role</th><th className="p-3">Status</th><th className="p-3">MFA</th><th className="p-3">Last sign-in</th><th className="p-3" /></tr></thead>
-            <tbody className="divide-y divide-line">{users.data?.items.map((u) => (
-              <tr key={u.id}>
-                <td className="p-3"><p className="font-medium">{u.firstName} {u.lastName}</p><p className="text-xs text-muted">{u.email}</p></td>
-                <td className="p-3 text-xs">{u.role}</td>
-                <td className="p-3"><Pill tone={u.status === 'ACTIVE' ? 'green' : u.status === 'SUSPENDED' ? 'red' : 'gray'}>{u.status.toLowerCase()}</Pill></td>
-                <td className="p-3">{u.mfaEnabled ? 'on' : 'off'}</td>
-                <td className="p-3 text-muted">{u.lastLoginAt ? fmtDateTime(u.lastLoginAt) : '—'}</td>
-                <td className="space-x-2 p-3 text-right whitespace-nowrap">
-                  {u.status === 'ACTIVE' && <Button variant="ghost" className="text-xs text-red-600" onClick={() => setTarget({ id: u.id, name: u.email, action: 'SUSPENDED' })}>Suspend</Button>}
-                  {u.status === 'SUSPENDED' && <Button variant="ghost" className="text-xs" onClick={() => setTarget({ id: u.id, name: u.email, action: 'ACTIVE' })}>Reactivate</Button>}
-                  {u.mfaEnabled && <Button variant="ghost" className="text-xs" onClick={() => setTarget({ id: u.id, name: u.email, action: 'MFA' })}>Reset MFA</Button>}
-                </td>
-              </tr>
-            ))}</tbody>
+            <tbody className="divide-y divide-line">{users.data?.items.map((u) => {
+              const self = u.id === me.id;
+              const protectedRow = u.role === 'SUPER_ADMIN' || (u.role === 'PLATFORM_ADMIN' && !isSuper) || self;
+              const live = u.status !== 'DEACTIVATED';
+              return (
+                <tr key={u.id}>
+                  <td className="p-3"><p className="font-medium">{u.firstName} {u.lastName}{self && <span className="text-muted"> (you)</span>}</p><p className="text-xs text-muted">{u.email}</p></td>
+                  <td className="p-3"><Pill tone={u.role === 'SUPER_ADMIN' ? 'red' : u.role === 'PLATFORM_ADMIN' ? 'orange' : 'gray'}>{ROLE_LABEL[u.role] ?? u.role}</Pill></td>
+                  <td className="p-3"><Pill tone={u.status === 'ACTIVE' ? 'green' : u.status === 'SUSPENDED' ? 'red' : 'gray'}>{u.status.toLowerCase()}</Pill></td>
+                  <td className="p-3">{u.mfaEnabled ? 'on' : 'off'}</td>
+                  <td className="p-3 text-muted">{u.lastLoginAt ? fmtDateTime(u.lastLoginAt) : '—'}</td>
+                  <td className="space-x-1 p-3 text-right whitespace-nowrap">
+                    {protectedRow || !live ? (
+                      <span className="text-xs text-muted">{u.role === 'SUPER_ADMIN' ? 'Protected' : self ? '' : !live ? 'Deleted' : 'Super admin only'}</span>
+                    ) : (
+                      <>
+                        {isSuper && u.role !== 'PLATFORM_ADMIN' && u.status === 'ACTIVE' && <Button variant="ghost" className="text-xs" onClick={() => open(u, 'PROMOTE')}>Make admin</Button>}
+                        {isSuper && u.role === 'PLATFORM_ADMIN' && <Button variant="ghost" className="text-xs" onClick={() => open(u, 'DEMOTE')}>Remove admin</Button>}
+                        {u.status === 'ACTIVE' && <Button variant="ghost" className="text-xs text-red-600" onClick={() => open(u, 'SUSPENDED')}>Suspend</Button>}
+                        {u.status === 'SUSPENDED' && <Button variant="ghost" className="text-xs" onClick={() => open(u, 'ACTIVE')}>Reactivate</Button>}
+                        {u.mfaEnabled && <Button variant="ghost" className="text-xs" onClick={() => open(u, 'MFA')}>Reset MFA</Button>}
+                        <Button variant="ghost" className="text-xs text-red-600" onClick={() => open(u, 'DELETE')}>Delete</Button>
+                      </>
+                    )}
+                  </td>
+                </tr>
+              );
+            })}</tbody>
           </table>
         </div>
       )}
-      <Modal open={!!target} onClose={() => setTarget(null)} title={target?.action === 'MFA' ? 'Reset two-step verification' : target?.action === 'SUSPENDED' ? 'Suspend account' : 'Reactivate account'}>
-        <p className="mb-3 text-sm">{target?.name}</p>
+      <Modal open={!!target} onClose={() => setTarget(null)} title={target ? ACTION_LABEL[target.action] : ''}>
+        <p className="mb-1 text-sm">{target?.name}</p>
+        {target?.action === 'PROMOTE' && <p className="mb-3 text-xs text-muted">They will be signed out and must set up two-step verification before using the admin console. Their clinical access ends while they are an admin.</p>}
+        {target?.action === 'DELETE' && <p className="mb-3 text-xs text-red-600">Personal details are erased and the user is signed out everywhere. Clinical records are kept as the law requires.</p>}
         <Field label="Reason (recorded in the audit log)"><Textarea value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
-        <Button className="w-full" variant={target?.action === 'SUSPENDED' ? 'danger' : 'primary'} disabled={reason.trim().length < 3} loading={act.isPending} onClick={() => act.mutate()}>Confirm</Button>
+        <Button className="w-full" variant={target?.action === 'SUSPENDED' || target?.action === 'DELETE' ? 'danger' : 'primary'} disabled={reason.trim().length < 3} loading={act.isPending} onClick={() => act.mutate()}>Confirm</Button>
       </Modal>
     </Page>
   );
