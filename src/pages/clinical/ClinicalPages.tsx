@@ -1,10 +1,10 @@
-import { Link, useNavigate, useParams } from 'react-router';
+import { Link, useNavigate } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'react-toastify';
 import { api, unwrap } from '../../api/client';
 import { useAuth, useMe } from '../../auth/AuthContext';
 import { Page } from '../../components/AppShell';
-import { Button, Card, Empty, ErrorNote, PageHeader, PageLoader, Pill, StatusPill, TriagePill, cx, timeAgo } from '../../ui';
+import { Button, Empty, ErrorNote, PageHeader, PageLoader, Pill, StatusPill, TriagePill, cx, timeAgo } from '../../ui';
 
 export function DoctorQueue() {
   const me = useMe();
@@ -69,40 +69,6 @@ export function DoctorQueue() {
             </ul>
           )}
         </section>
-      </div>
-    </Page>
-  );
-}
-
-export function PatientRecord() {
-  const { id = '' } = useParams();
-  const q = useQuery({ queryKey: ['patient-record', id], queryFn: async () => unwrap(await api.GET('/api/v1/clinical/patients/{id}', { params: { path: { id } } })) });
-  if (q.isLoading) return <PageLoader />;
-  if (q.error || !q.data) return <Page><ErrorNote error={q.error ?? new Error('Not found')} /></Page>;
-  const { patient, profile, encounters } = q.data;
-  const row = (k: string, v: string | number | null | undefined) => <div className="flex justify-between gap-4 py-1.5 text-sm"><dt className="text-muted">{k}</dt><dd className="text-right">{v ?? '—'}</dd></div>;
-  return (
-    <Page wide>
-      <PageHeader title={`${patient.firstName} ${patient.lastName}`} subtitle="Every view of this record is logged and visible to the patient." />
-      <div className="grid gap-6 lg:grid-cols-3">
-        <Card>
-          <h2 className="mb-2 font-semibold">Profile</h2>
-          <dl className="divide-y divide-line">
-            {row('Age', profile?.ageYears)}{row('Sex', profile?.sex?.toLowerCase())}{row('Genotype', profile?.genotype)}{row('Blood group', profile?.bloodGroup)}
-            {row('Height', profile?.heightCm ? `${profile.heightCm} cm` : null)}{row('Weight', profile?.weightKg ? `${profile.weightKg} kg` : null)}{row('State', profile?.state)}
-            {row('Emergency contact', profile?.emergencyContactName ? `${profile.emergencyContactName} (${profile.emergencyContactRelation ?? ''}) ${profile.emergencyContactPhone ?? ''}` : null)}
-          </dl>
-        </Card>
-        <Card>
-          <h2 className="mb-2 font-semibold">History</h2>
-          <p className="text-xs text-muted">Allergies</p><p className="mb-2 text-sm">{profile?.allergies.map((a) => a.substance).join(', ') || 'None recorded'}</p>
-          <p className="text-xs text-muted">Medicines</p><p className="mb-2 text-sm">{profile?.medications.map((m) => m.name).join(', ') || 'None recorded'}</p>
-          <p className="text-xs text-muted">Conditions</p><p className="text-sm">{profile?.conditions.map((c) => c.name).join(', ') || 'None recorded'}</p>
-        </Card>
-        <Card>
-          <h2 className="mb-2 font-semibold">Consultations</h2>
-          <ul className="space-y-2">{encounters.map((e) => <li key={e.id}><Link to={`/app/consultations/${e.id}`} className="block rounded-md bg-white p-2 text-sm hover:bg-neutral-50"><div className="flex justify-between gap-2"><span className="truncate">{e.title}</span><TriagePill level={e.triageLevel} /></div><span className="text-xs text-muted">{timeAgo(e.createdAt)}</span></Link></li>)}</ul>
-        </Card>
       </div>
     </Page>
   );

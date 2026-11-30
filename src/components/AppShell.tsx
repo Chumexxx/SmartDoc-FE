@@ -27,6 +27,7 @@ function navFor(me: Me, t: (k: string) => string): NavItem[] {
       return [
         { to: '/app', label: 'Queue', icon: <LuInbox />, end: true },
         { to: '/app/consultations', label: 'My cases', icon: <LuStethoscope /> },
+        { to: '/app/patients', label: 'Patients', icon: <LuUsers /> },
         { to: '/app/appointments', label: 'Schedule', icon: <LuCalendar /> },
         { to: '/app/prescriptions', label: 'Prescriptions', icon: <LuPill /> },
         { to: '/app/profile', label: 'Profile', icon: <LuUser /> },
