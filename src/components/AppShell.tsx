@@ -41,6 +41,7 @@ function navFor(me: Me, t: (k: string) => string): NavItem[] {
         { to: '/app/profile', label: 'Profile', icon: <LuUser /> },
       ];
     case 'PLATFORM_ADMIN':
+    case 'SUPER_ADMIN':
       return [
         { to: '/app', label: 'Overview', icon: <LuLayoutDashboard />, end: true },
         { to: '/app/admin/verification', label: 'Verification', icon: <LuShieldCheck /> },
