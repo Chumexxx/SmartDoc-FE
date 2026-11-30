@@ -225,7 +225,7 @@ function Privacy() {
         <Card>
           <h3 className="mb-3 font-semibold">{t('profile.accessLog')}</h3>
           {!log.data?.length ? <p className="text-sm text-muted">No one else has opened your records.</p> : (
-            <ul className="max-h-96 space-y-1 overflow-y-auto text-sm">{log.data.map((r, i) => <li key={i} className="rounded-md bg-white px-3 py-2"><b>{r.actorName ?? 'System'}</b> <span className="text-muted">({r.actorRole?.toLowerCase().replace('_', ' ')})</span><br /><span className="text-xs text-muted">{r.action} · {fmtDateTime(r.at)}</span></li>)}</ul>
+            <ul className="max-h-96 space-y-1 overflow-y-auto text-sm">{log.data.map((r, i) => <li key={i} className="rounded-md bg-white px-3 py-2"><b>{r.actorName ?? 'System'}</b> <span className="text-muted">({r.actorRole?.toLowerCase().replace('_', ' ')})</span><br /><span className="text-xs text-muted">{r.description} · {fmtDateTime(r.at)}</span></li>)}</ul>
           )}
         </Card>
       )}

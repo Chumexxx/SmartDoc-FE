@@ -4,8 +4,9 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'react-toastify';
 import { api, unwrap, upload, type TriageLevel } from '../../api/client';
 import { useMe } from '../../auth/AuthContext';
+import { AuditViewer } from '../../components/AuditViewer';
 import { Page } from '../../components/AppShell';
-import { Button, Card, Empty, ErrorNote, Field, Input, PageHeader, PageLoader, Pill, Select, StatusPill, Tabs, TriagePill, fmtDateTime, timeAgo, cx } from '../../ui';
+import { Button, Card, Empty, ErrorNote, Field, Input, PageHeader, PageLoader, Pill, Select, StatusPill, Tabs, TriagePill, timeAgo, cx } from '../../ui';
 
 /** Hospital users belong to exactly one hospital in v1; take the first active membership. */
 function useHospitalId() {
@@ -268,23 +269,13 @@ function HospitalSettings({ hospitalId }: { hospitalId: string }) {
 
 export function HospitalAudit() {
   const hospitalId = useHospitalId();
-  const q = useQuery({ queryKey: ['hospital-audit', hospitalId], queryFn: async () => unwrap(await api.GET('/api/v1/hospitals/{hospitalId}/audit', { params: { path: { hospitalId }, query: { page: 1, pageSize: 100 } } })) });
   return (
     <Page wide>
-      <PageHeader title="Audit log" subtitle="Actions taken by members of your hospital." />
-      {q.isLoading ? <PageLoader /> : <AuditTable rows={(q.data ?? []).map((r) => ({ at: r.at, who: r.actorName, action: r.action, resource: `${r.resourceType}${r.resourceId ? ` ${r.resourceId.slice(0, 8)}` : ''}` }))} />}
+      <PageHeader title="Audit trail" subtitle="What your doctors and staff did on SmartDoc — including every patient record they opened." />
+      <AuditViewer
+        scope={`hospital:${hospitalId}`}
+        load={async (query) => unwrap(await api.GET('/api/v1/hospitals/{hospitalId}/audit', { params: { path: { hospitalId }, query } }))}
+      />
     </Page>
-  );
-}
-
-export function AuditTable({ rows }: { rows: { at: string; who: string; action: string; resource: string }[] }) {
-  if (!rows.length) return <Empty>No entries.</Empty>;
-  return (
-    <div className="overflow-x-auto rounded-xl bg-surface">
-      <table className="w-full min-w-[600px] text-left text-sm">
-        <thead className="text-xs text-muted"><tr><th className="p-3">When</th><th className="p-3">Who</th><th className="p-3">Action</th><th className="p-3">Resource</th></tr></thead>
-        <tbody className="divide-y divide-line">{rows.map((r, i) => <tr key={i}><td className="p-3 whitespace-nowrap text-muted">{fmtDateTime(r.at)}</td><td className="p-3">{r.who}</td><td className="p-3 font-mono text-xs">{r.action}</td><td className="p-3 font-mono text-xs">{r.resource}</td></tr>)}</tbody>
-      </table>
-    </div>
   );
 }

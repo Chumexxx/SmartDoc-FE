@@ -4,7 +4,7 @@ import { toast } from 'react-toastify';
 import { api, fileUrl, unwrap } from '../../api/client';
 import { Page } from '../../components/AppShell';
 import { Button, Card, Empty, ErrorNote, Input, Modal, PageHeader, PageLoader, Pill, Select, Tabs, Field, Textarea, fmtDateTime, cx } from '../../ui';
-import { AuditTable } from '../hospital/HospitalPages';
+import { AuditViewer } from '../../components/AuditViewer';
 import { useMe } from '../../auth/AuthContext';
 
 export function AdminOverview() {
@@ -166,13 +166,15 @@ export function AdminUsers() {
 }
 
 export function AdminAudit() {
-  const [action, setAction] = useState('');
-  const q = useQuery({ queryKey: ['admin-audit', action], queryFn: async () => unwrap(await api.GET('/api/v1/admin/audit', { params: { query: { page: 1, pageSize: 100, action: action || undefined } } })) });
   return (
     <Page wide>
-      <PageHeader title="Audit log" subtitle="Append-only. Entries cannot be edited or deleted." />
-      <Input placeholder="Filter by action prefix, e.g. patient. or admin." value={action} onChange={(e) => setAction(e.target.value)} className="mb-4 max-w-sm" />
-      {q.isLoading ? <PageLoader /> : <AuditTable rows={(q.data ?? []).map((r) => ({ at: r.at, who: `${r.actorRole ?? 'system'} ${r.actorId?.slice(0, 8) ?? ''}`, action: r.action, resource: `${r.resourceType} ${r.resourceId?.slice(0, 8) ?? ''}` }))} />}
+      <PageHeader title="Audit trail" subtitle="Every sign-in, record view and change on SmartDoc. Entries can't be edited or deleted, and each is chained to the one before it so tampering is detectable. Viewing this page is itself recorded." />
+      <AuditViewer
+        scope="platform"
+        showIntegrity
+        exportPath="/api/v1/admin/audit/export"
+        load={async (query) => unwrap(await api.GET('/api/v1/admin/audit', { params: { query } }))}
+      />
     </Page>
   );
 }
