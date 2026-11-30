@@ -14,7 +14,9 @@ const clinical = () => import('./pages/clinical/ClinicalPages');
 const hospital = () => import('./pages/hospital/HospitalPages');
 const admin = () => import('./pages/admin/AdminPages');
 const DoctorQueue = lazy(() => clinical().then((m) => ({ default: m.DoctorQueue })));
-const PatientRecord = lazy(() => clinical().then((m) => ({ default: m.PatientRecord })));
+const records = () => import('./pages/clinical/PatientRecords');
+const PatientRecord = lazy(() => records().then((m) => ({ default: m.PatientRecord })));
+const MyPatients = lazy(() => records().then((m) => ({ default: m.MyPatients })));
 const HospitalDashboard = lazy(() => hospital().then((m) => ({ default: m.HospitalDashboard })));
 const HospitalEncounters = lazy(() => hospital().then((m) => ({ default: m.HospitalEncounters })));
 const HospitalPatients = lazy(() => hospital().then((m) => ({ default: m.HospitalPatients })));
@@ -100,6 +102,7 @@ export default function App() {
           <Route path="consultations/:id" element={<Consultation />} />
           <Route path="appointments" element={<RequireRole roles={['PATIENT', 'DOCTOR']}><AppointmentsPage /></RequireRole>} />
           <Route path="prescriptions" element={<RequireRole roles={['PATIENT', 'DOCTOR']}><PrescriptionsPage /></RequireRole>} />
+          <Route path="patients" element={<RequireRole roles={['DOCTOR']}><MyPatients /></RequireRole>} />
           <Route path="patients/:id" element={<RequireRole roles={CLINICAL}><PatientRecord /></RequireRole>} />
           <Route path="notifications" element={<NotificationsPage />} />
           <Route path="profile" element={<ProfilePage />} />
