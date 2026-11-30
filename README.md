@@ -2,7 +2,6 @@
 
 The web app for SmartDoc's patients, doctors, hospital staff and platform administrators. It is built with React 19, TypeScript, Vite and Tailwind CSS v4, and is fully responsive: a bottom tab bar on phones, a sidebar and two-pane consultation view on tablets and desktops.
 
-> The previous JavaScript version is kept in `legacy/` for reference only.
 
 ## Run it
 
