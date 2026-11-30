@@ -149,6 +149,18 @@ export async function fileUrl(attachmentId: string) {
   return unwrap(await api.GET('/api/v1/files/{id}/url', { params: { path: { id: attachmentId } } })).url;
 }
 
+/** Authenticated download saved with a file name (e.g. audit CSV). */
+export async function downloadAuthenticatedFile(path: string, filename: string) {
+  const res = await fetchWithRefresh(`${API_ORIGIN}${path}`, { headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {} });
+  if (!res.ok) throw new ApiError(res.status, 'ERROR', 'Download failed');
+  const url = URL.createObjectURL(await res.blob());
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+
 /** Authenticated binary download (e.g. prescription PDF) opened in a new tab. */
 export async function openAuthenticatedFile(path: string) {
   const res = await fetchWithRefresh(`${API_ORIGIN}${path}`, { headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {} });
