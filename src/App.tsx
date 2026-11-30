@@ -26,6 +26,7 @@ const AdminOverview = lazy(() => admin().then((m) => ({ default: m.AdminOverview
 const AdminVerification = lazy(() => admin().then((m) => ({ default: m.AdminVerification })));
 const AdminUsers = lazy(() => admin().then((m) => ({ default: m.AdminUsers })));
 const AdminAudit = lazy(() => admin().then((m) => ({ default: m.AdminAudit })));
+const AdminAnalytics = lazy(() => import('./pages/admin/Analytics').then((m) => ({ default: m.AdminAnalytics })));
 
 type Role = 'PATIENT' | 'DOCTOR' | 'HOSPITAL' | 'ADMIN' | 'SUPER_ADMIN';
 const ADMINS: Role[] = ['ADMIN', 'SUPER_ADMIN'];
@@ -112,6 +113,7 @@ export default function App() {
           <Route path="admin/verification" element={<RequireRole roles={ADMINS}><AdminVerification /></RequireRole>} />
           <Route path="admin/users" element={<RequireRole roles={ADMINS}><AdminUsers /></RequireRole>} />
           <Route path="admin/audit" element={<RequireRole roles={ADMINS}><AdminAudit /></RequireRole>} />
+          <Route path="admin/analytics" element={<RequireRole roles={ADMINS}><AdminAnalytics /></RequireRole>} />
         </Route>
 
         <Route path="*" element={<AuthLayout title="Page not found"><Link to="/" className="underline">Go home</Link></AuthLayout>} />

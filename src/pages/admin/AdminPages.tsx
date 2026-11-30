@@ -1,9 +1,10 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
+import { Link } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'react-toastify';
 import { api, fileUrl, unwrap } from '../../api/client';
 import { Page } from '../../components/AppShell';
-import { Button, Card, Empty, ErrorNote, Input, Modal, PageHeader, PageLoader, Pill, Select, Tabs, Field, Textarea, fmtDateTime, cx } from '../../ui';
+import { Button, Card, Empty, ErrorNote, Input, Modal, PageHeader, PageLoader, Pill, Select, Tabs, Field, Textarea, TriagePill, fmtDateTime, cx } from '../../ui';
 import { AuditViewer } from '../../components/AuditViewer';
 import { useMe } from '../../auth/AuthContext';
 
@@ -22,7 +23,107 @@ export function AdminOverview() {
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         {tiles.map(([label, value, alert]) => <Card key={label} className={cx(alert && 'bg-orange-50')}><p className="text-xs text-muted">{label}</p><p className="mt-1 text-3xl font-bold tabular-nums">{value}</p></Card>)}
       </div>
+      <AttentionQueue />
     </Page>
+  );
+}
+
+const SLA_BADGE = { ok: { tone: 'green', label: 'on time' }, due_soon: { tone: 'orange', label: 'due soon' }, breached: { tone: 'red', label: 'overdue' } } as const;
+function Ageing({ state, ageHours, dueAt }: { state: keyof typeof SLA_BADGE; ageHours: number; dueAt: string }) {
+  return <span title={`Due ${fmtDateTime(dueAt)}`} className="inline-flex items-center gap-2"><Pill tone={SLA_BADGE[state].tone}>{state === 'breached' ? '⚠ ' : ''}{SLA_BADGE[state].label}</Pill><span className="text-xs text-muted tabular-nums">{ageHours < 48 ? `${ageHours}h` : `${Math.round(ageHours / 24)}d`} waiting</span></span>;
+}
+
+/** What needs an administrator now, oldest first, aged against the admin SLAs. */
+function AttentionQueue() {
+  const q = useQuery({ queryKey: ['admin-attention'], queryFn: async () => unwrap(await api.GET('/api/v1/admin/attention')), refetchInterval: 60_000 });
+  if (q.isLoading) return <PageLoader />;
+  if (q.error || !q.data) return <ErrorNote error={q.error} />;
+  const d = q.data;
+  const nothing = !d.hospitalsToVerify.length && !d.doctorsToVerify.length && !d.overdueCases.length && !d.failedPaymentsLast7Days;
+  return (
+    <section className="mt-8">
+      <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+        <h2 className="text-lg font-semibold">Needs attention</h2>
+        <p className="text-xs text-muted">Targets: hospitals reviewed within {d.sla.hospitalReviewHours}h, doctor licences within {d.sla.doctorLicenceReviewHours}h</p>
+      </div>
+      {nothing ? <Empty>All clear. Nothing is waiting on an administrator.</Empty> : (
+        <div className="grid gap-4 lg:grid-cols-2">
+          {!!d.overdueCases.length && (
+            <Card className="lg:col-span-2 bg-red-50">
+              <h3 className="mb-2 font-semibold text-red-900">⚠ {d.overdueCases.length} patient{d.overdueCases.length === 1 ? '' : 's'} waiting past their triage target</h3>
+              <ul className="divide-y divide-red-100 text-sm">{d.overdueCases.map((c) => <li key={c.encounterId} className="flex justify-between gap-2 py-1.5"><span><TriagePill level={c.triageLevel} /> <span className="ml-1">{c.title}</span></span><span className="text-xs tabular-nums">{c.waitingMinutes} min · {c.escalations} escalation{c.escalations === 1 ? '' : 's'}</span></li>)}</ul>
+              <p className="mt-2 text-xs text-red-900">Ask on-duty doctors or the hospital to pick these up. Admins can't open the consultations.</p>
+            </Card>
+          )}
+          <Card>
+            <div className="mb-2 flex justify-between"><h3 className="font-semibold">Hospitals to verify ({d.hospitalsToVerify.length})</h3><Link to="/app/admin/verification" className="text-sm underline">Review</Link></div>
+            {!d.hospitalsToVerify.length ? <p className="text-sm text-muted">None waiting.</p> : <ul className="divide-y divide-line text-sm">{d.hospitalsToVerify.map((h) => <li key={h.id} className="flex flex-wrap items-center justify-between gap-2 py-2"><span>{h.name}<span className="text-xs text-muted"> · {h.location ?? '—'} · {h.documents} document{h.documents === 1 ? '' : 's'}</span></span><Ageing {...h} /></li>)}</ul>}
+          </Card>
+          <Card>
+            <div className="mb-2 flex justify-between"><h3 className="font-semibold">Doctor licences to check ({d.doctorsToVerify.length})</h3><Link to="/app/admin/verification" className="text-sm underline">Review</Link></div>
+            {!d.doctorsToVerify.length ? <p className="text-sm text-muted">None waiting.</p> : <ul className="divide-y divide-line text-sm">{d.doctorsToVerify.map((x) => <li key={x.id} className="flex flex-wrap items-center justify-between gap-2 py-2"><span>{x.name}<span className="text-xs text-muted"> · MDCN {x.mdcn}{x.hospitals.length ? ` · ${x.hospitals.join(', ')}` : ''}</span></span><Ageing {...x} /></li>)}</ul>}
+          </Card>
+          {d.failedPaymentsLast7Days > 0 && <Card className="bg-orange-50"><p className="text-sm"><b>{d.failedPaymentsLast7Days}</b> failed payment{d.failedPaymentsLast7Days === 1 ? '' : 's'} in the last 7 days. <Link to="/app/admin/analytics?tab=revenue&period=last_7" className="underline">See revenue</Link></p></Card>}
+        </div>
+      )}
+    </section>
+  );
+}
+
+/** Side drawer: one account in detail, internal notes, and the sign-out-everywhere action. */
+function UserDrawer({ id, onClose, canManage }: { id: string; onClose: () => void; canManage: boolean }) {
+  const qc = useQueryClient();
+  const [note, setNote] = useState('');
+  const [reason, setReason] = useState('');
+  const q = useQuery({ queryKey: ['admin-user', id], queryFn: async () => unwrap(await api.GET('/api/v1/admin/users/{id}', { params: { path: { id } } })) });
+  const addNote = useMutation({
+    mutationFn: async () => unwrap(await api.POST('/api/v1/admin/users/{id}/notes', { params: { path: { id } }, body: { body: note } })),
+    onSuccess: () => { setNote(''); void qc.invalidateQueries({ queryKey: ['admin-user', id] }); },
+    onError: (e) => toast.error(e.message),
+  });
+  const signOut = useMutation({
+    mutationFn: async () => unwrap(await api.POST('/api/v1/admin/users/{id}/sign-out', { params: { path: { id } }, body: { reason } })),
+    onSuccess: (r) => { toast.success(`Signed out of ${r.sessionsEnded} session${r.sessionsEnded === 1 ? '' : 's'}`); setReason(''); void qc.invalidateQueries({ queryKey: ['admin-user', id] }); },
+    onError: (e) => toast.error(e.message),
+  });
+  const u = q.data;
+  const row = (k: string, v: ReactNode) => <div className="flex justify-between gap-4 py-1.5 text-sm"><dt className="text-muted">{k}</dt><dd className="text-right">{v}</dd></div>;
+  return (
+    <div className="fixed inset-0 z-40 flex justify-end bg-black/30" onClick={onClose}>
+      <aside className="h-full w-full max-w-md overflow-y-auto bg-white p-5 shadow-xl" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Account details">
+        <div className="mb-4 flex items-start justify-between gap-2"><h2 className="text-lg font-semibold">{u ? `${u.firstName} ${u.lastName}` : 'Account'}</h2><button onClick={onClose} className="text-sm underline">Close</button></div>
+        {q.isLoading ? <PageLoader /> : q.error || !u ? <ErrorNote error={q.error} /> : (
+          <div className="space-y-5">
+            <dl className="divide-y divide-line">
+              {row('Email', `${u.email}${u.emailVerified ? '' : ' (unverified)'}`)}{row('Phone', u.phone ?? '—')}{row('Role', ROLE_LABEL[u.role] ?? u.role)}{row('Status', u.status.toLowerCase())}
+              {row('Two-step verification', u.mfaEnabled ? 'on' : 'off')}{row('Joined', fmtDateTime(u.createdAt))}{row('Last sign-in', u.lastLoginAt ? fmtDateTime(u.lastLoginAt) : '—')}
+              {u.doctor && row('Doctor', `MDCN ${u.doctor.mdcnLicenseNumber} · ${u.doctor.verificationStatus.toLowerCase()}${u.doctor.onDuty ? ' · on duty' : ''}`)}
+            </dl>
+            {!!u.memberships.length && <div><h3 className="mb-1 text-sm font-semibold">Hospitals</h3><ul className="text-sm">{u.memberships.map((m) => <li key={m.hospitalId}>{m.hospital} · {m.role === 'ADMIN' ? 'manager' : m.role.toLowerCase()}{m.active ? '' : ' (left)'}</li>)}</ul></div>}
+            <div className="grid grid-cols-2 gap-2 text-center text-sm">
+              {[['Consultations (patient)', u.counts.consultationsAsPatient], ['Consultations (doctor)', u.counts.consultationsAsDoctor], ['Prescriptions issued', u.counts.prescriptionsIssued], ['Payments', u.counts.payments]].map(([k, v]) => <div key={k} className="rounded-lg bg-surface p-2"><p className="text-xl font-bold tabular-nums">{v}</p><p className="text-xs text-muted">{k}</p></div>)}
+            </div>
+            <div>
+              <h3 className="mb-1 text-sm font-semibold">Signed in on {u.sessions.length} device{u.sessions.length === 1 ? '' : 's'}</h3>
+              <ul className="mb-2 space-y-1 text-xs text-muted">{u.sessions.map((s) => <li key={s.id}>{s.userAgent?.slice(0, 60) ?? 'Unknown device'} · {s.ip ?? '—'} · since {fmtDateTime(s.startedAt)}</li>)}</ul>
+              {canManage && u.sessions.length > 0 && (
+                <div className="flex gap-2"><Input placeholder="Reason (recorded)" value={reason} onChange={(e) => setReason(e.target.value)} /><Button variant="danger" disabled={reason.trim().length < 3} loading={signOut.isPending} onClick={() => signOut.mutate()} className="whitespace-nowrap">Sign out everywhere</Button></div>
+              )}
+            </div>
+            <div>
+              <h3 className="mb-1 text-sm font-semibold">Internal notes</h3>
+              <p className="mb-2 text-xs text-muted">Visible to administrators only. Notes can't be edited or deleted.</p>
+              <div className="mb-3 flex gap-2"><Textarea value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. Called to confirm licence details" /><Button disabled={note.trim().length < 3} loading={addNote.isPending} onClick={() => addNote.mutate()}>Add</Button></div>
+              <ul className="space-y-2">{u.notes.map((n) => <li key={n.id} className="rounded-lg bg-surface p-2 text-sm"><p className="whitespace-pre-wrap">{n.body}</p><p className="mt-1 text-xs text-muted">{n.author} · {fmtDateTime(n.createdAt)}</p></li>)}</ul>
+            </div>
+            <div>
+              <h3 className="mb-1 text-sm font-semibold">Recent activity</h3>
+              <ul className="space-y-0.5 text-xs">{u.recentActivity.length ? u.recentActivity.map((a) => <li key={a.id} className="flex justify-between gap-2"><span className="font-mono">{a.action}</span><span className="text-muted">{fmtDateTime(a.at)}</span></li>) : <li className="text-muted">Nothing recorded yet.</li>}</ul>
+            </div>
+          </div>
+        )}
+      </aside>
+    </div>
   );
 }
 
@@ -96,6 +197,7 @@ export function AdminUsers() {
   const qc = useQueryClient();
   const [q, setQ] = useState('');
   const [target, setTarget] = useState<{ id: string; name: string; action: UserAction } | null>(null);
+  const [detail, setDetail] = useState<{ id: string; canManage: boolean } | null>(null);
   const [reason, setReason] = useState('');
   const users = useQuery({ queryKey: ['admin-users', q], queryFn: async () => unwrap(await api.GET('/api/v1/admin/users', { params: { query: { page: 1, pageSize: 50, q: q || undefined } } })) });
   const act = useMutation({
@@ -129,7 +231,7 @@ export function AdminUsers() {
               const live = u.status !== 'DEACTIVATED';
               return (
                 <tr key={u.id}>
-                  <td className="p-3"><p className="font-medium">{u.firstName} {u.lastName}{self && <span className="text-muted"> (you)</span>}</p><p className="text-xs text-muted">{u.email}</p></td>
+                  <td className="p-3"><button className="text-left hover:underline" onClick={() => setDetail({ id: u.id, canManage: !protectedRow && live })}><p className="font-medium">{u.firstName} {u.lastName}{self && <span className="text-muted"> (you)</span>}</p></button><p className="text-xs text-muted">{u.email}</p></td>
                   <td className="p-3"><Pill tone={u.role === 'SUPER_ADMIN' ? 'red' : u.role === 'ADMIN' ? 'orange' : 'gray'}>{ROLE_LABEL[u.role] ?? u.role}</Pill></td>
                   <td className="p-3"><Pill tone={u.status === 'ACTIVE' ? 'green' : u.status === 'SUSPENDED' ? 'red' : 'gray'}>{u.status.toLowerCase()}</Pill></td>
                   <td className="p-3">{u.mfaEnabled ? 'on' : 'off'}</td>
@@ -154,6 +256,7 @@ export function AdminUsers() {
           </table>
         </div>
       )}
+      {detail && <UserDrawer id={detail.id} canManage={detail.canManage} onClose={() => setDetail(null)} />}
       <Modal open={!!target} onClose={() => setTarget(null)} title={target ? ACTION_LABEL[target.action] : ''}>
         <p className="mb-1 text-sm">{target?.name}</p>
         {target?.action === 'PROMOTE' && <p className="mb-3 text-xs text-muted">They will be signed out and must set up two-step verification before using the admin console. Their clinical access ends while they are an admin.</p>}
