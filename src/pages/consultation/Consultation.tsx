@@ -92,7 +92,12 @@ export default function Consultation() {
     void qc.invalidateQueries({ queryKey: ['messages', id] });
   }
 
-  async function sendFile(kind: 'voice' | 'image', blob: Blob, durationSec?: number) {
+  async function sendFile(kind: 'voice' | 'image' | 'video', blob: Blob, durationSec?: number) {
+    const limitMb = kind === 'video' ? 50 : 15;
+    if (blob.size > limitMb * 1024 * 1024) {
+      toast.error(`That file is too large (max ${limitMb} MB).`);
+      return;
+    }
     const form = new FormData();
     form.append('kind', kind);
     form.append('idempotencyKey', newKey());
@@ -194,7 +199,7 @@ export default function Consultation() {
           <Composer
             onText={(text) => void sendText(text)}
             onVoice={(blob, d) => void sendFile('voice', blob, d)}
-            onPhoto={(f) => void sendFile('image', f)}
+            onMedia={(f) => void sendFile(f.type.startsWith('video/') ? 'video' : 'image', f)}
             onTyping={(typing) => socket?.emit('typing', { encounterId: id, typing })}
             placeholder={isDoctor ? 'Write a message to the patient…' : undefined}
           />
