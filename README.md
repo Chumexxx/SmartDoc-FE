@@ -1,52 +1,126 @@
-# SmartDoc Web
-
-The web app for SmartDoc's patients, doctors, hospital staff and platform administrators. It is built with React 19, TypeScript, Vite and Tailwind CSS v4, and is fully responsive: a bottom tab bar on phones, a sidebar and two-pane consultation view on tablets and desktops.
 
 
-## Run it
+SmartDoc is a mobile-first health platform designed for Nigeria’s healthcare system, leveraging AI to automate patient history intake, follow-up, and telehealth. This repository contains the **frontend** of SmartDoc, built with **Vite** and **React**, providing intuitive interfaces for patients (via WhatsApp and mobile app) and doctors (via web portal and mobile app). It supports offline functionality, multilingual processing (Yoruba, Hausa, Igbo, Pidgin), and integrates with a FastAPI backend powered by Llama AI.
 
-```bash
-npm install
-npm run dev          # http://localhost:5173 — proxies /api and /realtime to the API on :4000
-npm run build        # production build in dist/
-```
+## Table of Contents
+- [Features](#features)
+- [Tech Stack](#tech-stack)
+- [Prerequisites](#prerequisites)
+- [Setup Instructions](#setup-instructions)
+- [Project Structure](#project-structure)
+- [Available Scripts](#available-scripts)
+- [Environment Variables](#environment-variables)
+- [Contributing](#contributing)
+- [Contributors](#contributors)
+- [License](#license)
+- [Contact](#contact)
 
-The API ([SmartDoc-BE](../SmartDoc-BE)) must be running. To get demo accounts, run `npm run db:seed` in SmartDoc-BE. It writes the logins and the staff authenticator secrets to `SmartDoc-BE/.seed-credentials.json`.
+## Features
+- **Patient Interface**:
+  - WhatsApp chatbot integration for text/voice input of symptoms/history.
+  - Mobile app (React-based) for logging health metrics (e.g., blood sugar) with offline caching.
+  - Multilingual support for Yoruba, Hausa, Igbo, and Pidgin.
+- **Doctor Interface**:
+  - Web portal for reviewing AI-generated patient summaries and updating diagnoses.
+  - Mobile app for on-the-go access.
+- **Telehealth**:
+  - Video/audio consultations via WebRTC/Jitsi.
+- **Offline Support**:
+  - Local caching using IndexedDB for low-connectivity areas (36% broadband access in Nigeria).
+- **Accessibility**:
+  - Optimized for Nigeria’s 70% mobile penetration, supporting low-end devices.
 
-## Typed API client
+## Tech Stack
+- **Framework**: React (v18)
+- **Build Tool**: Vite (v5)
+- **Language**: JavaScript (ES6+)
+- **Styling**: CSS Modules / Tailwind CSS (optional)
+- **State Management**: React Context or Redux (TBD)
+- **API Client**: Axios for django backend integration
+- **Offline Storage**: IndexedDB (via Dexie.js)
+- **Telehealth**: Jitsi Meet SDK
+- **Linting/Formatting**: ESLint, Prettier
 
-Every request and response type is generated from the API's OpenAPI document, so the client can't drift from the server:
+## Prerequisites
+Ensure you have the following installed:
+- **Node.js** (v16 or higher): [Download](https://nodejs.org/)
+- **npm** (v8 or higher, comes with Node.js) or **yarn** (optional)
+- **Git**: [Download](https://git-scm.com/)
+- A modern browser (e.g., Chrome, Firefox) for development
+- (Optional) Backend setup: https://github.com/smart-doc/SmartDoc-BE for django and Llama AI integration
 
-```bash
-# in SmartDoc-BE
-npm run openapi:write
-# here
-npm run api:types    # regenerates src/api/schema.d.ts
-```
+## Setup Instructions
+Follow these steps to set up and run the project locally:
 
-## What's where
+1. **Clone the Repository**:
+   ```bash
+   git clone https://github.com/Chumexxx/SmartDoc-FE
+   cd SmartDoc-FE
+   cd SmartDoc
+   ```
+2. **Install dependencies**
+   ```bash
+   npm install
+   or
+   yarn install
+  ```
+3. **Configure enviroment variables**
+  ```bash
+  VITE_API_URL= 
+  VITE_WHATSAPP_API_KEY=your_twilio_key  # Twilio WhatsApp API key
+  VITE_JITSI_DOMAIN=meet.jit.si  # Jitsi server for telehealth
+  ```
+4. **Run the developement server**
+   ```bash
+   npm run dev
+   or
+   yarn dev
+   ```
+5. **Build for production**
+   ```bash
+   npm run build
+   ```
 
-| Area | Files |
-|---|---|
-| API client, token refresh, uploads | `src/api/client.ts` |
-| Session (access token in memory, refresh via httpOnly cookie) | `src/auth/AuthContext.tsx` |
-| Realtime (Socket.IO) | `src/realtime/RealtimeContext.tsx` |
-| Consultation (chat, voice notes, photos, emergency banner, payment, calls, doctor panel) | `src/pages/consultation/` |
-| Patient: home, consultations, appointments, prescriptions, notifications | `src/pages/patient/PatientPages.tsx` |
-| Profile: medical history, hospital consent, data export/delete, security | `src/pages/profile/ProfilePage.tsx` |
-| Doctor queue and patient record | `src/pages/clinical/ClinicalPages.tsx` |
-| Hospital console: dashboard, cases, patients, team & invites, audit | `src/pages/hospital/HospitalPages.tsx` |
-| Platform admin: verification, users, audit | `src/pages/admin/AdminPages.tsx` |
-| Voice / video calls (LiveKit, loaded on demand) | `src/components/CallLayer.tsx`, `CallRoom.tsx` |
-| Translations (en, pcm, yo, ha, ig) | `src/i18n/` |
+## Project Structure
+SmartDoc-FE/
+├── public/               # Static assets (e.g., favicon, logo)
+├── src/                  # Source code
+│   ├── assets/           # Images, fonts
+│   ├── components/       # Reusable React components (e.g., Chatbot, VideoCall)
+│   ├── pages/            # Page components (e.g., PatientDashboard, DoctorPortal)
+│   ├── services/         # API calls (Axios)
+│   ├── styles/           # CSS Modules or Tailwind styles
+│   ├── App.jsx           # Main app component
+│   ├── main.jsx          # Entry point
+│   └── index.css         # Global styles
+├── .env                  # Environment variables
+├── .eslintrc.json        # ESLint configuration
+├── .prettierrc           # Prettier configuration
+├── vite.config.js        # Vite configuration
+├── package.json          # Dependencies and scripts
+└── README.md             # This file
 
-## Security notes
+## Contributing
+We welcome contributions to SmartDoc! Follow these steps:
+.. Fork the repository.
+.. Create a feature branch (git checkout -b feature/your-feature).
+.. Commit changes (git commit -m "Add your feature").
+.. Push to the branch (git push origin feature/your-feature).
+.. Open a pull request with a clear description.
 
-- The access token is never written to `localStorage` or `sessionStorage`. The refresh token is an httpOnly, SameSite=strict cookie scoped to `/api/v1/auth`. In production, serve the web app and the API from the same site (for example `app.` and `api.` on one domain) so the cookie is sent.
-- Route guards only shape the UI. Every permission is enforced again by the API.
-- Staff and admins are sent to authenticator setup until MFA is on.
+## Contributors
+- [@collaborator1](ulokoblessing32@gmail.com)
+- [@collaborator2](adamsabubakrsiddique@gmail.com)
+- [@collaborator3](fawwazmakinde47@gmail.com)
+- [@collaborator4](obasyemeka@gmail.com)
 
-## Before launch
+## License
+This project is licensed under the MIT License. See LICENSE for details.
+Contact
+For questions or support, contact:
+Maintainer: Chukwuemeka Obasi (obasyemeka@gmail.com)
 
-- Have native speakers review the Pidgin, Yoruba, Hausa and Igbo strings in `src/i18n/nigerian.ts` (they are machine-drafted). Clinician and admin screens are English-only by design and fall back to English.
-- Replace the summary privacy notice at `/privacy` with the full notice from your data protection officer.
+GitHub Issues: Open an issue
+
+
+
