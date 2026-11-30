@@ -149,7 +149,7 @@ export function HospitalTeam() {
               {members.data?.map((m) => (
                 <tr key={m.userId}>
                   <td className="p-3"><p className="font-medium">{m.firstName} {m.lastName}</p><p className="text-xs text-muted">{m.email}</p></td>
-                  <td className="p-3">{m.role.toLowerCase()}</td>
+                  <td className="p-3">{m.role === 'ADMIN' ? 'manager' : m.role.toLowerCase()}</td>
                   <td className="p-3">{m.doctor?.mdcnLicenseNumber ?? '—'}</td>
                   <td className="p-3">{m.doctor && <Pill tone={m.doctor.verificationStatus === 'VERIFIED' ? 'green' : m.doctor.verificationStatus === 'REJECTED' ? 'red' : 'orange'}>{m.doctor.verificationStatus.toLowerCase()}</Pill>}</td>
                   <td className="p-3">{m.doctor ? (m.doctor.onDuty ? <Pill tone="green">on</Pill> : 'off') : '—'}</td>
@@ -198,7 +198,7 @@ function InviteForm({ hospitalId, onDone }: { hospitalId: string; onDone: () => 
         <Field label="First name"><Input value={f.firstName} onChange={(e) => setF({ ...f, firstName: e.target.value })} /></Field>
         <Field label="Last name"><Input value={f.lastName} onChange={(e) => setF({ ...f, lastName: e.target.value })} /></Field>
         <Field label="Email"><Input type="email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></Field>
-        <Field label="Role"><Select value={f.role} onChange={(e) => setF({ ...f, role: e.target.value as 'DOCTOR' })}><option value="DOCTOR">Doctor</option><option value="STAFF">Staff</option><option value="ADMIN">Administrator</option></Select></Field>
+        <Field label="Role"><Select value={f.role} onChange={(e) => setF({ ...f, role: e.target.value as 'DOCTOR' })}><option value="DOCTOR">Doctor</option><option value="STAFF">Staff</option><option value="ADMIN">Manager</option></Select></Field>
       </div>
       {f.role === 'DOCTOR' && <Field label="Specialty (optional)"><Input value={f.specialty} onChange={(e) => setF({ ...f, specialty: e.target.value })} /></Field>}
       <Button loading={m.isPending} disabled={!f.email || !f.firstName || !f.lastName} onClick={() => m.mutate()}>Send invitation</Button>

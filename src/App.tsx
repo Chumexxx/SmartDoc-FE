@@ -27,8 +27,8 @@ const AdminVerification = lazy(() => admin().then((m) => ({ default: m.AdminVeri
 const AdminUsers = lazy(() => admin().then((m) => ({ default: m.AdminUsers })));
 const AdminAudit = lazy(() => admin().then((m) => ({ default: m.AdminAudit })));
 
-type Role = 'PATIENT' | 'DOCTOR' | 'HOSPITAL_ADMIN' | 'HOSPITAL_STAFF' | 'PLATFORM_ADMIN' | 'SUPER_ADMIN';
-const ADMINS: Role[] = ['PLATFORM_ADMIN', 'SUPER_ADMIN'];
+type Role = 'PATIENT' | 'DOCTOR' | 'HOSPITAL' | 'ADMIN' | 'SUPER_ADMIN';
+const ADMINS: Role[] = ['ADMIN', 'SUPER_ADMIN'];
 
 /** Signed-in only; staff without MFA are sent to set it up. (The API enforces all of this too.) */
 function RequireAuth({ children }: { children: ReactNode }) {
@@ -56,15 +56,14 @@ function Home() {
   switch (me.role) {
     case 'PATIENT': return <PatientHome />;
     case 'DOCTOR': return <DoctorQueue />;
-    case 'HOSPITAL_ADMIN':
-    case 'HOSPITAL_STAFF': return <HospitalDashboard />;
-    case 'PLATFORM_ADMIN':
+    case 'HOSPITAL': return <HospitalDashboard />;
+    case 'ADMIN':
     case 'SUPER_ADMIN': return <AdminOverview />;
   }
 }
 
-const HOSPITAL: Role[] = ['HOSPITAL_ADMIN', 'HOSPITAL_STAFF'];
-const CLINICAL: Role[] = ['DOCTOR', 'HOSPITAL_ADMIN', 'HOSPITAL_STAFF'];
+const HOSPITAL: Role[] = ['HOSPITAL'];
+const CLINICAL: Role[] = ['DOCTOR', 'HOSPITAL'];
 
 function Privacy() {
   return (
@@ -108,8 +107,8 @@ export default function App() {
           <Route path="profile" element={<ProfilePage />} />
           <Route path="hospital/encounters" element={<RequireRole roles={HOSPITAL}><HospitalEncounters /></RequireRole>} />
           <Route path="hospital/patients" element={<RequireRole roles={HOSPITAL}><HospitalPatients /></RequireRole>} />
-          <Route path="hospital/team" element={<RequireRole roles={['HOSPITAL_ADMIN']}><HospitalTeam /></RequireRole>} />
-          <Route path="hospital/audit" element={<RequireRole roles={['HOSPITAL_ADMIN']}><HospitalAudit /></RequireRole>} />
+          <Route path="hospital/team" element={<RequireRole roles={['HOSPITAL']}><HospitalTeam /></RequireRole>} />
+          <Route path="hospital/audit" element={<RequireRole roles={['HOSPITAL']}><HospitalAudit /></RequireRole>} />
           <Route path="admin/verification" element={<RequireRole roles={ADMINS}><AdminVerification /></RequireRole>} />
           <Route path="admin/users" element={<RequireRole roles={ADMINS}><AdminUsers /></RequireRole>} />
           <Route path="admin/audit" element={<RequireRole roles={ADMINS}><AdminAudit /></RequireRole>} />

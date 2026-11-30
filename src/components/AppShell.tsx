@@ -32,16 +32,16 @@ function navFor(me: Me, t: (k: string) => string): NavItem[] {
         { to: '/app/prescriptions', label: 'Prescriptions', icon: <LuPill /> },
         { to: '/app/profile', label: 'Profile', icon: <LuUser /> },
       ];
-    case 'HOSPITAL_ADMIN':
-    case 'HOSPITAL_STAFF':
+    case 'HOSPITAL':
       return [
         { to: '/app', label: 'Overview', icon: <LuLayoutDashboard />, end: true },
         { to: '/app/hospital/encounters', label: 'Cases', icon: <LuStethoscope /> },
         { to: '/app/hospital/patients', label: 'Patients', icon: <LuUsers /> },
-        ...(me.role === 'HOSPITAL_ADMIN' ? [{ to: '/app/hospital/team', label: 'Team', icon: <LuBuilding2 /> }, { to: '/app/hospital/audit', label: 'Audit', icon: <LuScrollText /> }] : []),
+        // Managers (membership ADMIN) also run the team and read the hospital's audit trail.
+        ...(me.memberships.some((m) => m.role === 'ADMIN') ? [{ to: '/app/hospital/team', label: 'Team', icon: <LuBuilding2 /> }, { to: '/app/hospital/audit', label: 'Audit', icon: <LuScrollText /> }] : []),
         { to: '/app/profile', label: 'Profile', icon: <LuUser /> },
       ];
-    case 'PLATFORM_ADMIN':
+    case 'ADMIN':
     case 'SUPER_ADMIN':
       return [
         { to: '/app', label: 'Overview', icon: <LuLayoutDashboard />, end: true },

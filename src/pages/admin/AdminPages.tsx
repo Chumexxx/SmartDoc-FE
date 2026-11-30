@@ -83,7 +83,7 @@ const ACTION_LABEL: Record<UserAction, string> = {
   DEMOTE: 'Remove administrator',
 };
 const ROLE_LABEL: Record<string, string> = {
-  PATIENT: 'Patient', DOCTOR: 'Doctor', HOSPITAL_ADMIN: 'Hospital admin', HOSPITAL_STAFF: 'Hospital staff', PLATFORM_ADMIN: 'Admin', SUPER_ADMIN: 'Super admin',
+  PATIENT: 'Patient', DOCTOR: 'Doctor', HOSPITAL: 'Hospital', ADMIN: 'Admin', SUPER_ADMIN: 'Super admin',
 };
 
 /**
@@ -125,12 +125,12 @@ export function AdminUsers() {
             <thead className="text-xs text-muted"><tr><th className="p-3">Name</th><th className="p-3">Role</th><th className="p-3">Status</th><th className="p-3">MFA</th><th className="p-3">Last sign-in</th><th className="p-3" /></tr></thead>
             <tbody className="divide-y divide-line">{users.data?.items.map((u) => {
               const self = u.id === me.id;
-              const protectedRow = u.role === 'SUPER_ADMIN' || (u.role === 'PLATFORM_ADMIN' && !isSuper) || self;
+              const protectedRow = u.role === 'SUPER_ADMIN' || (u.role === 'ADMIN' && !isSuper) || self;
               const live = u.status !== 'DEACTIVATED';
               return (
                 <tr key={u.id}>
                   <td className="p-3"><p className="font-medium">{u.firstName} {u.lastName}{self && <span className="text-muted"> (you)</span>}</p><p className="text-xs text-muted">{u.email}</p></td>
-                  <td className="p-3"><Pill tone={u.role === 'SUPER_ADMIN' ? 'red' : u.role === 'PLATFORM_ADMIN' ? 'orange' : 'gray'}>{ROLE_LABEL[u.role] ?? u.role}</Pill></td>
+                  <td className="p-3"><Pill tone={u.role === 'SUPER_ADMIN' ? 'red' : u.role === 'ADMIN' ? 'orange' : 'gray'}>{ROLE_LABEL[u.role] ?? u.role}</Pill></td>
                   <td className="p-3"><Pill tone={u.status === 'ACTIVE' ? 'green' : u.status === 'SUSPENDED' ? 'red' : 'gray'}>{u.status.toLowerCase()}</Pill></td>
                   <td className="p-3">{u.mfaEnabled ? 'on' : 'off'}</td>
                   <td className="p-3 text-muted">{u.lastLoginAt ? fmtDateTime(u.lastLoginAt) : '—'}</td>
@@ -139,8 +139,8 @@ export function AdminUsers() {
                       <span className="text-xs text-muted">{u.role === 'SUPER_ADMIN' ? 'Protected' : self ? '' : !live ? 'Deleted' : 'Super admin only'}</span>
                     ) : (
                       <>
-                        {isSuper && u.role !== 'PLATFORM_ADMIN' && u.status === 'ACTIVE' && <Button variant="ghost" className="text-xs" onClick={() => open(u, 'PROMOTE')}>Make admin</Button>}
-                        {isSuper && u.role === 'PLATFORM_ADMIN' && <Button variant="ghost" className="text-xs" onClick={() => open(u, 'DEMOTE')}>Remove admin</Button>}
+                        {isSuper && u.role !== 'ADMIN' && u.status === 'ACTIVE' && <Button variant="ghost" className="text-xs" onClick={() => open(u, 'PROMOTE')}>Make admin</Button>}
+                        {isSuper && u.role === 'ADMIN' && <Button variant="ghost" className="text-xs" onClick={() => open(u, 'DEMOTE')}>Remove admin</Button>}
                         {u.status === 'ACTIVE' && <Button variant="ghost" className="text-xs text-red-600" onClick={() => open(u, 'SUSPENDED')}>Suspend</Button>}
                         {u.status === 'SUSPENDED' && <Button variant="ghost" className="text-xs" onClick={() => open(u, 'ACTIVE')}>Reactivate</Button>}
                         {u.mfaEnabled && <Button variant="ghost" className="text-xs" onClick={() => open(u, 'MFA')}>Reset MFA</Button>}

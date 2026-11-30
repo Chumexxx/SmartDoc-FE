@@ -24,7 +24,8 @@ const ACTION_GROUPS = [
   { value: 'data.', label: 'Data export & deletion' },
 ];
 
-const ROLE: Record<string, string> = { PATIENT: 'Patient', DOCTOR: 'Doctor', HOSPITAL_ADMIN: 'Hospital admin', HOSPITAL_STAFF: 'Hospital staff', PLATFORM_ADMIN: 'Admin', SUPER_ADMIN: 'Super admin' };
+const ROLE: Record<string, string> = { PATIENT: 'Patient', DOCTOR: 'Doctor', HOSPITAL: 'Hospital', ADMIN: 'Admin', // older entries keep the role name they were written with:
+  HOSPITAL_ADMIN: 'Hospital manager', HOSPITAL_STAFF: 'Hospital staff', PLATFORM_ADMIN: 'Admin', SUPER_ADMIN: 'Super admin' };
 const toIso = (d: string, end = false) => (d ? new Date(`${d}T${end ? '23:59:59' : '00:00:00'}`).toISOString() : undefined);
 
 /** Shared viewer for the platform and hospital audit logs. `load` hits the right endpoint. */
