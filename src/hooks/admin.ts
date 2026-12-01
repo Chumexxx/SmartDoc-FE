@@ -31,6 +31,9 @@ export const useUserAction = (opts?: MutationOpts<unknown, { id: string; action:
   );
 
 export const useAdminHospitals = (status: 'PENDING' | 'VERIFIED' | 'REJECTED') => useQuery({ queryKey: keys.admin.hospitals(status), queryFn: () => adminService.hospitals(status) });
+export const useRegistryStats = () => useQuery({ queryKey: keys.admin.registry, queryFn: adminService.registryStats });
+export const useImportRegistry = (opts?: MutationOpts<Awaited<ReturnType<typeof adminService.importRegistry>>, FormData>) =>
+  useAction(adminService.importRegistry, () => [keys.admin.registry], opts);
 export const usePendingDoctors = () => useQuery({ queryKey: keys.admin.pendingDoctors, queryFn: adminService.pendingDoctors });
 export const useVerifyHospital = (opts?: MutationOpts<unknown, { id: string; decision: 'VERIFIED' | 'REJECTED'; note?: string }>) =>
   useAction((v) => adminService.verifyHospital(v.id, v.decision, v.note), () => [keys.admin.hospitalsAll, keys.admin.attention], opts);

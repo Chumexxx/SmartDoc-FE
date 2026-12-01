@@ -1,6 +1,6 @@
-import { api, downloadAuthenticatedFile } from '../api/http';
+import { api, downloadAuthenticatedFile, upload } from '../api/http';
 import { unwrap } from '../api/errors';
-import type { Body, Query } from '../types/api';
+import type { Body, Query, Json } from '../types/api';
 
 const id = (v: string) => ({ params: { path: { id: v } } });
 const toParams = (q: Record<string, unknown>) => new URLSearchParams(Object.entries(q).filter(([, v]) => v !== undefined && v !== '').map(([k, v]) => [k, String(v)]));
@@ -23,6 +23,8 @@ export const adminService = {
   hospitals: async (status: 'PENDING' | 'VERIFIED' | 'REJECTED') => unwrap(await api.GET('/api/v1/admin/hospitals', { params: { query: { page: 1, pageSize: 100, status } } })),
   verifyHospital: async (hospitalId: string, decision: 'VERIFIED' | 'REJECTED', note?: string) => unwrap(await api.POST('/api/v1/admin/hospitals/{id}/verification', { ...id(hospitalId), body: { decision, note } })),
   closeHospital: async (hospitalId: string, reason: string) => unwrap(await api.POST('/api/v1/admin/hospitals/{id}/close', { ...id(hospitalId), body: { reason } })),
+  registryStats: async () => unwrap(await api.GET('/api/v1/admin/facility-registry')),
+  importRegistry: (form: FormData) => upload<Json<'/api/v1/admin/facility-registry/import', 'post'>>('/api/v1/admin/facility-registry/import', form),
   pendingDoctors: async () => unwrap(await api.GET('/api/v1/admin/doctors/pending')),
   verifyDoctor: async (doctorId: string, decision: 'VERIFIED' | 'REJECTED', note?: string) => unwrap(await api.POST('/api/v1/admin/doctors/{id}/verification', { ...id(doctorId), body: { decision, note } })),
 

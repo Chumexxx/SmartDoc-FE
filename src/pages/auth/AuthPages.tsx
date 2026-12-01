@@ -168,10 +168,63 @@ export function RegisterPatient() {
 
 // ─── Hospital registration (two steps on one page) ─────────────────────────
 
+type Facility = Awaited<ReturnType<typeof authService.searchFacilities>>[number];
+
+/**
+ * Hospitals register as a facility in Nigeria's Health Facility Registry, so nobody can register a hospital that doesn't
+ * exist or one that already has a SmartDoc account. The name, state and LGA come from the registry.
+ */
+function FacilityPicker({ value, onChange }: { value: Facility | null; onChange: (f: Facility | null) => void }) {
+  const [q, setQ] = useState('');
+  const [debounced, setDebounced] = useState('');
+  useEffect(() => {
+    const id = setTimeout(() => setDebounced(q.trim()), 300);
+    return () => clearTimeout(id);
+  }, [q]);
+  const results = useQuery({ queryKey: keys.facilities(debounced), queryFn: () => authService.searchFacilities(debounced), enabled: debounced.length >= 2 });
+
+  if (value) {
+    return (
+      <div className="mb-5 rounded-xl border border-black p-4">
+        <p className="text-xs text-muted">Registering as</p>
+        <p className="font-semibold">{value.name}</p>
+        <p className="text-sm text-muted">{[value.lga, value.state].filter(Boolean).join(', ')} · {[value.ownership, value.facilityLevel].filter(Boolean).join(' · ')}</p>
+        <p className="mb-2 font-mono text-xs text-muted">Facility code {value.facilityCode}</p>
+        <button type="button" className="text-sm underline" onClick={() => onChange(null)}>Choose a different facility</button>
+      </div>
+    );
+  }
+  return (
+    <div className="mb-5">
+      <Field label="Find your hospital in the national facility registry" htmlFor="fq" hint="Search by name or facility code. Only facilities listed in Nigeria's Health Facility Registry can register.">
+        <Input id="fq" value={q} onChange={(e) => setQ(e.target.value)} placeholder="e.g. Lagos University Teaching Hospital" autoComplete="off" />
+      </Field>
+      {debounced.length >= 2 && (
+        results.isLoading ? <PageLoader /> : !results.data?.length ? (
+          <p className="text-sm text-muted">No facility matches “{debounced}”. Check the spelling, or <Link to="/contact" className="underline">contact SmartDoc</Link> if your facility is registered but missing.</p>
+        ) : (
+          <ul className="divide-y divide-line rounded-xl border border-line">
+            {results.data.map((f) => (
+              <li key={f.facilityCode}>
+                <button type="button" disabled={!f.available} onClick={() => onChange(f)} className="block w-full px-4 py-3 text-left hover:bg-surface disabled:cursor-not-allowed disabled:opacity-60">
+                  <p className="font-medium">{f.name}</p>
+                  <p className="text-xs text-muted">{[f.lga, f.state].filter(Boolean).join(', ')} · {[f.ownership, f.facilityLevel].filter(Boolean).join(' · ')} · {f.facilityCode}</p>
+                  {!f.available && <p className="text-xs text-red-700">Already on SmartDoc or not active in the registry. Ask its administrator to invite you.</p>}
+                </button>
+              </li>
+            ))}
+          </ul>
+        )
+      )}
+    </div>
+  );
+}
+
 export function RegisterHospital() {
   const navigate = useNavigate();
   const [step, setStep] = useState<1 | 2>(1);
-  const [h, setH] = useState({ name: '', registrationNumber: '', email: '', phone: '', address: '', city: '', state: '', website: '', specialties: '', emergencyServices: false, bedCapacity: '' });
+  const [facility, setFacility] = useState<Facility | null>(null);
+  const [h, setH] = useState({ email: '', phone: '', address: '', website: '', specialties: '', emergencyServices: false, bedCapacity: '' });
   const [a, setA] = useState({ firstName: '', lastName: '', email: '', phone: '', password: '' });
   const [terms, setTerms] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -179,14 +232,14 @@ export function RegisterHospital() {
 
   async function submit(e: FormEvent) {
     e.preventDefault();
-    if (step === 1) return setStep(2);
+    if (step === 1) return facility ? setStep(2) : setErrors({ general: 'Find and choose your facility in the national registry first.' });
     setBusy(true);
     setErrors({});
     try {
       await authService.registerHospital({
         hospital: {
-          name: h.name, registrationNumber: h.registrationNumber, email: h.email, phone: h.phone || undefined, address: h.address || undefined, city: h.city || undefined,
-          state: h.state || undefined, website: h.website || undefined, specialties: h.specialties.split(',').map((s) => s.trim()).filter(Boolean),
+          facilityCode: facility!.facilityCode, email: h.email, phone: h.phone || undefined, address: h.address || undefined,
+          website: h.website || undefined, specialties: h.specialties.split(',').map((s) => s.trim()).filter(Boolean),
           emergencyServices: h.emergencyServices, bedCapacity: h.bedCapacity ? Number(h.bedCapacity) : undefined,
         },
         admin: { ...a, phone: a.phone || undefined },
@@ -206,22 +259,24 @@ export function RegisterHospital() {
   const as = (k: keyof typeof a) => (e: { target: { value: string } }) => setA({ ...a, [k]: e.target.value });
 
   return (
-    <AuthLayout title={step === 1 ? 'Register your hospital' : 'Your administrator account'} subtitle={`Step ${step} of 2 · Your hospital is reviewed before it can receive patients.`}>
+    <AuthLayout title={step === 1 ? 'Register your hospital' : 'Your administrator account'} subtitle={`Step ${step} of 2 · SmartDoc checks every hospital before it can invite doctors or receive patients.`}>
       <form onSubmit={submit} className="flex flex-1 flex-col">
         {errors.general && <div className="mb-4"><ErrorNote error={new Error(errors.general)} /></div>}
         {step === 1 ? (
           <>
-            <Field label="Hospital name" htmlFor="hn" error={errors['hospital.name']}><Input id="hn" value={h.name} onChange={hs('name')} required /></Field>
-            <Field label="Registration number" htmlFor="hr" error={errors['hospital.registrationNumber']} hint="As issued by your state Ministry of Health / HEFAMAA etc."><Input id="hr" value={h.registrationNumber} onChange={hs('registrationNumber')} required /></Field>
-            <Field label="Hospital email" htmlFor="he" error={errors['hospital.email']}><Input id="he" type="email" value={h.email} onChange={hs('email')} required /></Field>
+            <FacilityPicker value={facility} onChange={(f) => { setFacility(f); setErrors({}); }} />
+            {facility && (
+              <>
+                <Field label="Hospital email" htmlFor="he" error={errors['hospital.email']}><Input id="he" type="email" value={h.email} onChange={hs('email')} required /></Field>
             <div className="grid grid-cols-1 gap-x-3 sm:grid-cols-2">
               <Field label="Phone" htmlFor="hp" error={errors['hospital.phone']}><Input id="hp" type="tel" value={h.phone} onChange={hs('phone')} /></Field>
-              <Field label="State" htmlFor="hs" error={errors['hospital.state']}><Input id="hs" value={h.state} onChange={hs('state')} /></Field>
             </div>
             <Field label="Address" htmlFor="ha"><Input id="ha" value={h.address} onChange={hs('address')} /></Field>
             <Field label="Specialties" htmlFor="hsp" hint="Comma-separated, e.g. Paediatrics, Obstetrics"><Input id="hsp" value={h.specialties} onChange={hs('specialties')} /></Field>
             <label className="mb-6 flex items-center gap-3 text-sm"><input type="checkbox" checked={h.emergencyServices} onChange={(e) => setH({ ...h, emergencyServices: e.target.checked })} className="h-4 w-4 accent-black" />24-hour emergency services</label>
-            <Button type="submit" className="mt-auto w-full sm:mt-0">Continue</Button>
+              </>
+            )}
+            <Button type="submit" disabled={!facility} className="mt-auto w-full sm:mt-0">Continue</Button>
           </>
         ) : (
           <>

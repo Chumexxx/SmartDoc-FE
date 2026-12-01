@@ -28,7 +28,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setAccessToken(s.accessToken);
     setUser(s.user);
     setMfaSetupRequired(s.mfaSetupRequired);
-    if (s.user.preferredLanguage) setLanguage(s.user.preferredLanguage);
+    // Translations are for patients. Clinicians, hospitals and admins always use English (patients' messages and
+    // the AI conversation stay in the patient's language).
+    setLanguage(s.user.role === 'PATIENT' ? (s.user.preferredLanguage ?? 'en') : 'en');
   }, []);
 
   useEffect(() => {

@@ -1,11 +1,11 @@
-import { useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { toast } from 'react-toastify';
 import { adminService } from '../../services/admin.service';
 import { filesService } from '../../services/files.service';
 import {
   useAddUserNote, useAdminHospitals, useAdminStats, useAdminUser, useAdminUsers, useAttention, useCloseHospitalAsAdmin, usePendingDoctors,
-  useSignOutUser, useUserAction, useVerifyDoctorLicence, useVerifyHospital, type UserAction,
+  useImportRegistry, useRegistryStats, useSignOutUser, useUserAction, useVerifyDoctorLicence, useVerifyHospital, type UserAction,
 } from '../../hooks/admin';
 import { Page } from '../../components/AppShell';
 import { Button, Card, Empty, ErrorNote, Input, Modal, PageHeader, PageLoader, Pill, Select, Tabs, Field, Textarea, TriagePill, fmtDateTime, cx } from '../../ui';
@@ -137,7 +137,7 @@ function UserDrawer({ id, onClose, canManage }: { id: string; onClose: () => voi
 }
 
 export function AdminVerification() {
-  const [tab, setTab] = useState<'hospitals' | 'doctors'>('hospitals');
+  const [tab, setTab] = useState<'hospitals' | 'doctors' | 'registry'>('hospitals');
   const [closing, setClosing] = useState<{ id: string; name: string } | null>(null);
   const [status, setStatus] = useState<'PENDING' | 'VERIFIED' | 'REJECTED'>('PENDING');
   const hospitals = useAdminHospitals(status);
@@ -148,15 +148,23 @@ export function AdminVerification() {
   return (
     <Page wide>
       <PageHeader title="Verification" />
-      <Tabs value={tab} onChange={setTab} items={[{ value: 'hospitals', label: 'Hospitals' }, { value: 'doctors', label: 'Doctors' }]} />
-      {tab === 'hospitals' ? (
+      <Tabs value={tab} onChange={setTab} items={[{ value: 'hospitals', label: 'Hospitals' }, { value: 'doctors', label: 'Doctors' }, { value: 'registry', label: 'Facility registry' }]} />
+      {tab === 'registry' ? <RegistryPanel /> : tab === 'hospitals' ? (
         <>
           <Select value={status} onChange={(e) => setStatus(e.target.value as 'PENDING')} className="mb-4 w-auto"><option value="PENDING">Pending</option><option value="VERIFIED">Verified</option><option value="REJECTED">Rejected</option></Select>
           {hospitals.isLoading ? <PageLoader /> : !hospitals.data?.length ? <Empty>Nothing here.</Empty> : (
             <div className="grid gap-3 md:grid-cols-2">{hospitals.data.map((h) => (
               <Card key={h.id}>
                 <p className="font-semibold">{h.name}</p>
-                <p className="text-sm text-muted">Reg. {h.registrationNumber} · {h.state ?? '—'} · {h.email}</p>
+                <p className="text-sm text-muted">{h.email}</p>
+                {h.registry ? (
+                  <div className="my-2 rounded-lg bg-green-50 p-3 text-xs text-green-900">
+                    <p className="font-semibold">Matches the national facility registry ({h.registry.source})</p>
+                    <p>{h.registry.name} · code {h.registry.facilityCode}</p>
+                    <p>{[h.registry.lga, h.registry.state].filter(Boolean).join(', ')} · {[h.registry.ownership, h.registry.facilityLevel, h.registry.operationalStatus].filter(Boolean).join(' · ')}</p>
+                    {(h.registry.email || h.registry.phone) && <p>Registry contact: {[h.registry.email, h.registry.phone].filter(Boolean).join(' · ')} (notified of this registration)</p>}
+                  </div>
+                ) : <p className="my-2 rounded-lg bg-orange-50 p-3 text-xs text-orange-900">Registered before the registry check: confirm this facility in the national registry before approving.</p>}
                 <p className="mb-3 text-xs text-muted">Registered {fmtDateTime(h.createdAt)}</p>
                 <div className="mb-3 flex flex-wrap gap-2">{h.documentIds.length ? h.documentIds.map((d, i) => <button key={d} className="text-sm underline" onClick={async () => window.open(await filesService.url(d), '_blank', 'noopener')}>Document {i + 1}</button>) : <span className="text-xs text-orange-600">No documents uploaded</span>}</div>
                 {h.verificationStatus === 'PENDING' && <div className="flex gap-2"><Button onClick={() => decideHospital.mutate({ id: h.id, decision: 'VERIFIED' })}>Approve</Button><Button variant="secondary" onClick={() => { const note = prompt('Reason for rejection (sent to the hospital)') ?? undefined; decideHospital.mutate({ id: h.id, decision: 'REJECTED', note }); }}>Reject</Button></div>}
@@ -177,6 +185,33 @@ export function AdminVerification() {
       )}
       {closing && <AdminCloseHospital hospital={closing} onClose={() => setClosing(null)} />}
     </Page>
+  );
+}
+
+/** SmartDoc's copy of the national Health Facility Registry: hospitals can only register as a facility listed here. */
+function RegistryPanel() {
+  const stats = useRegistryStats();
+  const ref = useRef<HTMLInputElement>(null);
+  const imp = useImportRegistry({ onSuccess: (r) => toast.success(`${r.created} added, ${r.updated} updated, ${r.skippedCount} skipped`), onError: (e) => toast.error(e.message) });
+  return (
+    <div className="grid gap-6 lg:grid-cols-2">
+      <Card>
+        <h2 className="mb-1 font-semibold">National facility registry</h2>
+        {stats.isLoading ? <PageLoader /> : stats.data && (
+          <p className="mb-3 text-sm text-muted">{stats.data.total.toLocaleString()} facilities loaded, {stats.data.claimed.toLocaleString()} with SmartDoc accounts{stats.data.lastImportAt ? ` · last import ${fmtDateTime(stats.data.lastImportAt)}` : ''}.</p>
+        )}
+        <p className="mb-3 text-sm">Import the facility download from the Federal Ministry of Health's Health Facility Registry (CSV or Excel). Facilities are matched by facility code, so importing a newer file updates them without affecting registered hospitals.</p>
+        <input ref={ref} type="file" accept=".csv,.xlsx" className="mb-3 block text-sm" />
+        <Button loading={imp.isPending} onClick={() => { const f = ref.current?.files?.[0]; if (!f) return; const form = new FormData(); form.append('file', f); imp.mutate(form); }}>Import</Button>
+        {imp.data && !!imp.data.skipped.length && <ul className="mt-3 max-h-40 overflow-y-auto text-xs text-muted">{imp.data.skipped.map((s) => <li key={s.row}>Row {s.row}: {s.reason}</li>)}</ul>}
+      </Card>
+      <Card>
+        <h2 className="mb-2 font-semibold">By state</h2>
+        {!stats.data?.byState.length ? <p className="text-sm text-muted">No facilities loaded yet.</p> : (
+          <ul className="grid max-h-80 grid-cols-2 gap-x-4 overflow-y-auto text-sm">{stats.data.byState.map((s) => <li key={s.state} className="flex justify-between py-0.5"><span>{s.state}</span><span className="tabular-nums text-muted">{s.facilities.toLocaleString()}</span></li>)}</ul>
+        )}
+      </Card>
+    </div>
   );
 }
 

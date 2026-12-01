@@ -27,6 +27,7 @@ export const keys = {
   payment: (reference: string) => ['payment', reference] as const,
   myHospitals: ['my-hospitals'] as const,
   invite: (token: string) => ['invite', token] as const,
+  facilities: (q: string) => ['facilities', q] as const,
 
   hospitals: (q: string) => ['hospitals', q] as const,
   hospital: (id: string) => ['hospital', id] as const,
@@ -45,6 +46,7 @@ export const keys = {
     hospitals: (status: string) => ['admin-hospitals', status] as const,
     hospitalsAll: ['admin-hospitals'] as const,
     pendingDoctors: ['admin-doctors'] as const,
+    registry: ['admin-registry'] as const,
   },
   audit: (scope: string, query: unknown) => ['audit', scope, query] as const,
   auditVerify: ['audit-verify'] as const,
