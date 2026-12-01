@@ -1,16 +1,23 @@
 import { useRef, useState } from 'react';
 import { Link } from 'react-router';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'react-toastify';
-import { api, unwrap, upload, type TriageLevel } from '../../api/client';
-import { useMe } from '../../auth/AuthContext';
+import { type TriageLevel } from '../../types/api';
+import { useAuth, useMe } from '../../auth/AuthContext';
+import { hospitalsService } from '../../services/hospitals.service';
+import {
+  useCancelInvite, useCloseHospital, useHospital, useHospitalDashboard, useHospitalEncounters, useHospitalPatients, useImportInvites,
+  useInvite, useInvites, useMembers, useRevokeMember, useUpdateHospital, useUploadHospitalDocument, useVerifyDoctor,
+} from '../../hooks/hospital';
+import { useMfaStatus } from '../../hooks/account';
+import { AuditViewer } from '../../components/AuditViewer';
 import { Page } from '../../components/AppShell';
-import { Button, Card, Empty, ErrorNote, Field, Input, PageHeader, PageLoader, Pill, Select, StatusPill, Tabs, TriagePill, fmtDateTime, timeAgo, cx } from '../../ui';
+import { ReauthFields, reauthReady, useReauth } from '../../components/SecondFactor';
+import { Button, Card, Empty, ErrorNote, Field, Input, Modal, PageHeader, PageLoader, Pill, Select, StatusPill, Tabs, Textarea, TriagePill, timeAgo, cx, fmtDateTime } from '../../ui';
 
-/** Hospital users belong to exactly one hospital in v1; take the first active membership. */
+/** The hospital account manages one hospital: the hospital it administers. */
 function useHospitalId() {
   const me = useMe();
-  return me.memberships.find((m) => m.role !== 'DOCTOR')?.hospitalId ?? me.memberships[0]?.hospitalId ?? '';
+  return me.memberships.find((m) => m.role === 'ADMIN')?.hospitalId ?? me.memberships[0]?.hospitalId ?? '';
 }
 
 function Stat({ label, value, tone }: { label: string; value: number | string; tone?: 'red' | 'orange' }) {
@@ -26,12 +33,12 @@ export function HospitalDashboard() {
   const me = useMe();
   const hospitalId = useHospitalId();
   const membership = me.memberships.find((m) => m.hospitalId === hospitalId);
-  const q = useQuery({ queryKey: ['hospital-dashboard', hospitalId], queryFn: async () => unwrap(await api.GET('/api/v1/hospitals/{hospitalId}/dashboard', { params: { path: { hospitalId } } })), refetchInterval: 30_000 });
-  const recent = useQuery({ queryKey: ['hospital-encounters', hospitalId, 'active'], queryFn: async () => unwrap(await api.GET('/api/v1/hospitals/{hospitalId}/encounters', { params: { path: { hospitalId }, query: { page: 1, pageSize: 8 } } })) });
+  const q = useHospitalDashboard(hospitalId);
+  const recent = useHospitalEncounters(hospitalId, { page: 1, pageSize: 8 });
   if (!hospitalId) return <Page><Empty>You are not a member of a hospital.</Empty></Page>;
   return (
     <Page wide>
-      <PageHeader title={membership?.hospitalName ?? 'Hospital'} subtitle={membership?.hospitalVerified ? 'Live overview' : 'Your hospital is awaiting verification by SmartDoc. You can invite your team in the meantime.'} />
+      <PageHeader title={membership?.hospitalName ?? 'Hospital'} subtitle={membership?.hospitalVerified ? 'Live overview' : 'Your hospital is awaiting verification by SmartDoc. You can invite your doctors in the meantime.'} />
       {q.isLoading ? <PageLoader /> : q.error ? <ErrorNote error={q.error} /> : q.data && (
         <>
           <div className="mb-6 grid grid-cols-2 gap-3 md:grid-cols-4">
@@ -79,10 +86,7 @@ export function HospitalEncounters() {
   const hospitalId = useHospitalId();
   const [triage, setTriage] = useState<TriageLevel | ''>('');
   const [status, setStatus] = useState('');
-  const q = useQuery({
-    queryKey: ['hospital-encounters', hospitalId, triage, status],
-    queryFn: async () => unwrap(await api.GET('/api/v1/hospitals/{hospitalId}/encounters', { params: { path: { hospitalId }, query: { page: 1, pageSize: 100, triageLevel: triage || undefined, status: (status || undefined) as 'CLOSED' | undefined } } })),
-  });
+  const q = useHospitalEncounters(hospitalId, { page: 1, pageSize: 100, triageLevel: triage || undefined, status: (status || undefined) as 'CLOSED' | undefined });
   return (
     <Page wide>
       <PageHeader title="Cases" subtitle="Consultations routed to your hospital, for patients who consented." />
@@ -98,7 +102,7 @@ export function HospitalEncounters() {
 export function HospitalPatients() {
   const hospitalId = useHospitalId();
   const [search, setSearch] = useState('');
-  const q = useQuery({ queryKey: ['hospital-patients', hospitalId, search], queryFn: async () => unwrap(await api.GET('/api/v1/hospitals/{hospitalId}/patients', { params: { path: { hospitalId }, query: { page: 1, pageSize: 100, q: search || undefined } } })) });
+  const q = useHospitalPatients(hospitalId, search);
   return (
     <Page wide>
       <PageHeader title="Patients" subtitle="Patients who have given your hospital access to their records." />
@@ -119,128 +123,200 @@ export function HospitalPatients() {
   );
 }
 
+// ─── Doctors & administrators ──────────────────────────────────────────────
+
+type Member = NonNullable<ReturnType<typeof useMembers>['data']>[number];
+const ENDED_BY: Record<string, string> = { HOSPITAL: 'Access removed by the hospital', DOCTOR: 'Resigned', ADMIN: 'Removed by SmartDoc' };
+
 export function HospitalTeam() {
   const hospitalId = useHospitalId();
-  const qc = useQueryClient();
-  const [tab, setTab] = useState<'members' | 'invites' | 'settings'>('members');
-  const members = useQuery({ queryKey: ['members', hospitalId], queryFn: async () => unwrap(await api.GET('/api/v1/hospitals/{hospitalId}/members', { params: { path: { hospitalId }, query: {} } })) });
-  const invites = useQuery({ queryKey: ['invites', hospitalId], queryFn: async () => unwrap(await api.GET('/api/v1/hospitals/{hospitalId}/invites', { params: { path: { hospitalId } } })) });
-  const refresh = () => { void qc.invalidateQueries({ queryKey: ['members', hospitalId] }); void qc.invalidateQueries({ queryKey: ['invites', hospitalId] }); };
-  const verify = useMutation({
-    mutationFn: async (v: { userId: string; decision: 'VERIFIED' | 'REJECTED' }) => unwrap(await api.POST('/api/v1/hospitals/{hospitalId}/doctors/{userId}/verification', { params: { path: { hospitalId, userId: v.userId } }, body: { decision: v.decision } })),
-    onSuccess: refresh, onError: (e) => toast.error(e.message),
-  });
-  const toggle = useMutation({
-    mutationFn: async (v: { userId: string; active: boolean }) => unwrap(await api.PATCH('/api/v1/hospitals/{hospitalId}/members/{userId}', { params: { path: { hospitalId, userId: v.userId } }, body: { active: v.active } })),
-    onSuccess: refresh, onError: (e) => toast.error(e.message),
-  });
-  const revoke = useMutation({ mutationFn: async (inviteId: string) => unwrap(await api.DELETE('/api/v1/hospitals/{hospitalId}/invites/{inviteId}', { params: { path: { hospitalId, inviteId } } })), onSuccess: refresh });
+  const [tab, setTab] = useState<'doctors' | 'former' | 'admins' | 'invites' | 'settings'>('doctors');
+  const members = useMembers(hospitalId);
+  const invites = useInvites(hospitalId);
+  const verify = useVerifyDoctor(hospitalId, { onSuccess: () => toast.success('Licence decision saved'), onError: (e) => toast.error(e.message) });
+  const cancelInvite = useCancelInvite(hospitalId, { onError: (e) => toast.error(e.message) });
+  const [revoking, setRevoking] = useState<Member | null>(null);
+
+  const all = members.data ?? [];
+  const doctors = all.filter((m) => m.role === 'DOCTOR' && m.active);
+  const former = all.filter((m) => !m.active);
+  const admins = all.filter((m) => m.role === 'ADMIN' && m.active);
 
   return (
     <Page wide>
-      <PageHeader title="Team" />
-      <Tabs value={tab} onChange={setTab} items={[{ value: 'members', label: 'Members' }, { value: 'invites', label: 'Invitations' }, { value: 'settings', label: 'Hospital settings' }]} />
-      {tab === 'members' && (members.isLoading ? <PageLoader /> : (
-        <div className="overflow-x-auto rounded-xl bg-surface">
-          <table className="w-full min-w-[720px] text-left text-sm">
-            <thead className="text-xs text-muted"><tr><th className="p-3">Name</th><th className="p-3">Role</th><th className="p-3">MDCN</th><th className="p-3">Licence</th><th className="p-3">Duty</th><th className="p-3" /></tr></thead>
-            <tbody className="divide-y divide-line">
-              {members.data?.map((m) => (
-                <tr key={m.userId}>
-                  <td className="p-3"><p className="font-medium">{m.firstName} {m.lastName}</p><p className="text-xs text-muted">{m.email}</p></td>
-                  <td className="p-3">{m.role.toLowerCase()}</td>
-                  <td className="p-3">{m.doctor?.mdcnLicenseNumber ?? '—'}</td>
-                  <td className="p-3">{m.doctor && <Pill tone={m.doctor.verificationStatus === 'VERIFIED' ? 'green' : m.doctor.verificationStatus === 'REJECTED' ? 'red' : 'orange'}>{m.doctor.verificationStatus.toLowerCase()}</Pill>}</td>
-                  <td className="p-3">{m.doctor ? (m.doctor.onDuty ? <Pill tone="green">on</Pill> : 'off') : '—'}</td>
-                  <td className="space-x-2 p-3 text-right whitespace-nowrap">
-                    {m.doctor?.verificationStatus === 'PENDING' && (<><Button className="text-xs" onClick={() => verify.mutate({ userId: m.userId, decision: 'VERIFIED' })}>Verify licence</Button><Button variant="ghost" className="text-xs" onClick={() => verify.mutate({ userId: m.userId, decision: 'REJECTED' })}>Reject</Button></>)}
-                    {m.role !== 'ADMIN' && <Button variant="ghost" className="text-xs" onClick={() => toggle.mutate({ userId: m.userId, active: !m.active })}>{m.active ? 'Deactivate' : 'Reactivate'}</Button>}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      ))}
-      {tab === 'invites' && (
-        <div className="grid gap-6 lg:grid-cols-2">
-          <div className="space-y-6"><InviteForm hospitalId={hospitalId} onDone={refresh} /><RosterImport hospitalId={hospitalId} onDone={refresh} /></div>
-          <Card>
-            <h2 className="mb-3 font-semibold">Sent invitations</h2>
-            {!invites.data?.length ? <p className="text-sm text-muted">None yet.</p> : (
-              <ul className="space-y-2 text-sm">{invites.data.map((i) => (
-                <li key={i.id} className="flex items-center justify-between gap-2 rounded-md bg-white p-3">
-                  <div><p className="font-medium">{i.firstName} {i.lastName} · {i.role.toLowerCase()}</p><p className="text-xs text-muted">{i.email} · {timeAgo(i.createdAt)}</p></div>
-                  <div className="flex items-center gap-2"><Pill tone={i.status === 'ACCEPTED' ? 'green' : i.status === 'PENDING' ? 'orange' : 'gray'}>{i.status.toLowerCase()}</Pill>{i.status === 'PENDING' && <button className="text-xs underline" onClick={() => revoke.mutate(i.id)}>Cancel</button>}</div>
+      <PageHeader title="Doctors" subtitle="Doctors join SmartDoc by invitation from a hospital. A doctor can work with several hospitals; removing one here only ends their access through your hospital." />
+      <Tabs
+        value={tab}
+        onChange={setTab}
+        items={[
+          { value: 'doctors', label: `Doctors (${doctors.length})` },
+          { value: 'former', label: `Former (${former.length})` },
+          { value: 'admins', label: 'Administrators' },
+          { value: 'invites', label: 'Invitations' },
+          { value: 'settings', label: 'Hospital settings' },
+        ]}
+      />
+      {members.isLoading ? <PageLoader /> : members.error ? <ErrorNote error={members.error} /> : (
+        <>
+          {tab === 'doctors' && (!doctors.length ? <Empty>No doctors yet. Invite your first doctor from the Invitations tab.</Empty> : (
+            <div className="overflow-x-auto rounded-xl bg-surface">
+              <table className="w-full min-w-[760px] text-left text-sm">
+                <thead className="text-xs text-muted"><tr><th className="p-3">Doctor</th><th className="p-3">MDCN</th><th className="p-3">Licence</th><th className="p-3">Duty</th><th className="p-3">Open cases</th><th className="p-3">Joined</th><th className="p-3" /></tr></thead>
+                <tbody className="divide-y divide-line">
+                  {doctors.map((m) => (
+                    <tr key={m.userId}>
+                      <td className="p-3"><p className="font-medium">Dr {m.firstName} {m.lastName}</p><p className="text-xs text-muted">{m.email}{m.doctor?.specialty ? ` · ${m.doctor.specialty}` : ''}</p></td>
+                      <td className="p-3">{m.doctor?.mdcnLicenseNumber ?? '—'}</td>
+                      <td className="p-3">{m.doctor && <Pill tone={m.doctor.verificationStatus === 'VERIFIED' ? 'green' : m.doctor.verificationStatus === 'REJECTED' ? 'red' : 'orange'}>{m.doctor.verificationStatus.toLowerCase()}</Pill>}</td>
+                      <td className="p-3">{m.doctor?.onDuty ? <Pill tone="green">on</Pill> : 'off'}</td>
+                      <td className="p-3 tabular-nums">{m.openConsultations}</td>
+                      <td className="p-3 text-muted">{fmtDateTime(m.joinedAt)}</td>
+                      <td className="space-x-2 p-3 text-right whitespace-nowrap">
+                        {m.doctor?.verificationStatus === 'PENDING' && (<><Button className="text-xs" onClick={() => verify.mutate({ userId: m.userId, decision: 'VERIFIED' })}>Verify licence</Button><Button variant="ghost" className="text-xs" onClick={() => verify.mutate({ userId: m.userId, decision: 'REJECTED' })}>Reject</Button></>)}
+                        <Button variant="ghost" className="text-xs text-red-700" onClick={() => setRevoking(m)}>Remove access</Button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ))}
+          {tab === 'former' && (!former.length ? <Empty>No former doctors or administrators.</Empty> : (
+            <ul className="space-y-2">
+              {former.map((m) => (
+                <li key={m.userId} className="rounded-xl bg-surface p-4 text-sm">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="font-medium">{m.role === 'DOCTOR' ? 'Dr ' : ''}{m.firstName} {m.lastName} <span className="text-muted">· {m.role === 'ADMIN' ? 'administrator' : 'doctor'}</span></p>
+                    <Pill tone="gray">{ENDED_BY[m.endedBy ?? ''] ?? 'Ended'}</Pill>
+                  </div>
+                  <p className="text-xs text-muted">Joined {fmtDateTime(m.joinedAt)}{m.endedAt ? ` · left ${fmtDateTime(m.endedAt)}` : ''}</p>
+                  {m.endReason && <p className="mt-1 text-xs">Reason: {m.endReason}</p>}
                 </li>
-              ))}</ul>
-            )}
-          </Card>
-        </div>
+              ))}
+              <p className="text-xs text-muted">To work with a former doctor again, send them a new invitation. They keep their SmartDoc account and licence check.</p>
+            </ul>
+          ))}
+          {tab === 'admins' && (
+            <div className="grid gap-6 lg:grid-cols-2">
+              <Card>
+                <h2 className="mb-1 font-semibold">Who manages this hospital</h2>
+                <p className="mb-3 text-sm text-muted">Each administrator signs in with their own account, so the audit trail shows who did what. Invite a co-administrator from the Invitations tab.</p>
+                <ul className="space-y-2 text-sm">
+                  {admins.map((m) => (
+                    <li key={m.userId} className="flex items-center justify-between gap-2 rounded-md bg-white p-3">
+                      <div><p className="font-medium">{m.firstName} {m.lastName}{m.you ? ' (you)' : ''}</p><p className="text-xs text-muted">{m.email}</p></div>
+                      {!m.you && admins.length > 1 && <Button variant="ghost" className="text-xs text-red-700" onClick={() => setRevoking(m)}>Remove</Button>}
+                    </li>
+                  ))}
+                </ul>
+              </Card>
+            </div>
+          )}
+          {tab === 'invites' && (
+            <div className="grid gap-6 lg:grid-cols-2">
+              <div className="space-y-6"><InviteForm hospitalId={hospitalId} /><RosterImport hospitalId={hospitalId} /></div>
+              <Card>
+                <h2 className="mb-3 font-semibold">Sent invitations</h2>
+                {!invites.data?.length ? <p className="text-sm text-muted">None yet.</p> : (
+                  <ul className="space-y-2 text-sm">{invites.data.map((i) => (
+                    <li key={i.id} className="flex items-center justify-between gap-2 rounded-md bg-white p-3">
+                      <div><p className="font-medium">{i.firstName} {i.lastName} · {i.role === 'ADMIN' ? 'administrator' : 'doctor'}</p><p className="text-xs text-muted">{i.email} · {timeAgo(i.createdAt)}</p></div>
+                      <div className="flex items-center gap-2"><Pill tone={i.status === 'ACCEPTED' ? 'green' : i.status === 'PENDING' ? 'orange' : 'gray'}>{i.status.toLowerCase()}</Pill>{i.status === 'PENDING' && <button className="text-xs underline" onClick={() => cancelInvite.mutate(i.id)}>Cancel</button>}</div>
+                    </li>
+                  ))}</ul>
+                )}
+              </Card>
+            </div>
+          )}
+          {tab === 'settings' && <HospitalSettings hospitalId={hospitalId} />}
+        </>
       )}
-      {tab === 'settings' && <HospitalSettings hospitalId={hospitalId} />}
+      <RevokeModal hospitalId={hospitalId} member={revoking} onClose={() => setRevoking(null)} />
     </Page>
   );
 }
 
-function InviteForm({ hospitalId, onDone }: { hospitalId: string; onDone: () => void }) {
-  const [f, setF] = useState({ email: '', firstName: '', lastName: '', role: 'DOCTOR' as 'DOCTOR' | 'STAFF' | 'ADMIN', specialty: '' });
-  const m = useMutation({
-    mutationFn: async () => unwrap(await api.POST('/api/v1/hospitals/{hospitalId}/invites', { params: { path: { hospitalId } }, body: { ...f, specialty: f.specialty || undefined } })),
-    onSuccess: () => { toast.success('Invitation sent'); setF({ ...f, email: '', firstName: '', lastName: '', specialty: '' }); onDone(); },
+function RevokeModal({ hospitalId, member, onClose }: { hospitalId: string; member: Member | null; onClose: () => void }) {
+  const [reason, setReason] = useState('');
+  const m = useRevokeMember(hospitalId, {
+    onSuccess: (r) => { toast.success(r.requeued ? `Access removed. ${r.requeued} open consultation(s) went back to the queue for another doctor.` : 'Access removed.'); setReason(''); onClose(); },
+    onError: (e) => toast.error(e.message),
+  });
+  if (!member) return null;
+  const isDoctor = member.role === 'DOCTOR';
+  return (
+    <Modal open onClose={onClose} title={isDoctor ? `Remove Dr ${member.lastName}?` : `Remove ${member.firstName} ${member.lastName}?`}>
+      <ul className="mb-4 list-disc space-y-1 pl-5 text-sm">
+        {isDoctor ? (
+          <>
+            <li>They immediately lose access to your hospital's patients and cases.</li>
+            {member.openConsultations > 0 && <li><b>{member.openConsultations} open consultation(s)</b> go back to the queue so another doctor picks them up. Emergencies go to the whole on-duty pool.</li>}
+            <li>Their SmartDoc account stays. If they work with other hospitals, that continues.</li>
+          </>
+        ) : (
+          <li>They can no longer manage this hospital. Their account is closed if they have no other hospital.</li>
+        )}
+        <li>This is recorded in your audit trail with the reason below.</li>
+      </ul>
+      <Field label="Reason" hint="For example: no longer works here, or concerns about clinical practice. The doctor does not see this."><Textarea value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
+      <div className="flex gap-2">
+        <Button variant="secondary" className="flex-1" onClick={onClose}>Keep</Button>
+        <Button variant="danger" className="flex-1" loading={m.isPending} disabled={reason.trim().length < 3} onClick={() => m.mutate({ userId: member.userId, reason: reason.trim() })}>Remove access</Button>
+      </div>
+    </Modal>
+  );
+}
+
+function InviteForm({ hospitalId }: { hospitalId: string }) {
+  const [f, setF] = useState({ email: '', firstName: '', lastName: '', role: 'DOCTOR' as 'DOCTOR' | 'ADMIN', specialty: '' });
+  const m = useInvite(hospitalId, {
+    onSuccess: () => { toast.success('Invitation sent'); setF({ ...f, email: '', firstName: '', lastName: '', specialty: '' }); },
     onError: (e) => toast.error(e.message),
   });
   return (
     <Card>
-      <h2 className="mb-3 font-semibold">Invite someone</h2>
+      <h2 className="mb-1 font-semibold">Invite a doctor</h2>
+      <p className="mb-3 text-sm text-muted">They get a secure link to join. Doctors already on SmartDoc (with another hospital) just accept and keep one account.</p>
       <div className="grid grid-cols-1 gap-x-3 sm:grid-cols-2">
         <Field label="First name"><Input value={f.firstName} onChange={(e) => setF({ ...f, firstName: e.target.value })} /></Field>
         <Field label="Last name"><Input value={f.lastName} onChange={(e) => setF({ ...f, lastName: e.target.value })} /></Field>
         <Field label="Email"><Input type="email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></Field>
-        <Field label="Role"><Select value={f.role} onChange={(e) => setF({ ...f, role: e.target.value as 'DOCTOR' })}><option value="DOCTOR">Doctor</option><option value="STAFF">Staff</option><option value="ADMIN">Administrator</option></Select></Field>
+        <Field label="Joining as"><Select value={f.role} onChange={(e) => setF({ ...f, role: e.target.value as 'DOCTOR' | 'ADMIN' })}><option value="DOCTOR">Doctor</option><option value="ADMIN">Co-administrator</option></Select></Field>
       </div>
       {f.role === 'DOCTOR' && <Field label="Specialty (optional)"><Input value={f.specialty} onChange={(e) => setF({ ...f, specialty: e.target.value })} /></Field>}
-      <Button loading={m.isPending} disabled={!f.email || !f.firstName || !f.lastName} onClick={() => m.mutate()}>Send invitation</Button>
+      <Button loading={m.isPending} disabled={!f.email || !f.firstName || !f.lastName} onClick={() => m.mutate({ ...f, specialty: f.specialty || undefined })}>Send invitation</Button>
     </Card>
   );
 }
 
-function RosterImport({ hospitalId, onDone }: { hospitalId: string; onDone: () => void }) {
+function RosterImport({ hospitalId }: { hospitalId: string }) {
   const ref = useRef<HTMLInputElement>(null);
-  const [result, setResult] = useState<{ invited: number; skipped: { row: number; message: string }[] } | null>(null);
-  const [busy, setBusy] = useState(false);
+  const m = useImportInvites(hospitalId, { onError: (e) => toast.error(e.message) });
   return (
     <Card>
-      <h2 className="mb-1 font-semibold">Import a staff list</h2>
-      <p className="mb-3 text-sm text-muted">CSV or Excel with columns: first name, last name, email, specialty, role. Each person gets their own secure invitation link — no passwords are emailed.</p>
+      <h2 className="mb-1 font-semibold">Import a list of doctors</h2>
+      <p className="mb-3 text-sm text-muted">CSV or Excel with columns: first name, last name, email, specialty. Each doctor gets their own secure invitation link — no passwords are emailed.</p>
       <input ref={ref} type="file" accept=".csv,.xlsx" className="mb-3 block text-sm" />
-      <Button variant="secondary" loading={busy} onClick={async () => {
+      <Button variant="secondary" loading={m.isPending} onClick={() => {
         const file = ref.current?.files?.[0];
         if (!file) return;
-        setBusy(true);
-        try {
-          const form = new FormData();
-          form.append('file', file);
-          setResult(await upload(`/api/v1/hospitals/${hospitalId}/invites/import`, form));
-          onDone();
-        } catch (e) { toast.error(e instanceof Error ? e.message : 'Import failed'); } finally { setBusy(false); }
+        const form = new FormData();
+        form.append('file', file);
+        m.mutate(form);
       }}>Upload</Button>
-      {result && (
-        <div className="mt-3 text-sm"><p className="font-medium">{result.invited} invited</p>{result.skipped.map((s) => <p key={s.row} className="text-xs text-muted">Row {s.row}: {s.message}</p>)}</div>
+      {m.data && (
+        <div className="mt-3 text-sm"><p className="font-medium">{m.data.invited} invited</p>{m.data.skipped.map((s) => <p key={s.row} className="text-xs text-muted">Row {s.row}: {s.message}</p>)}</div>
       )}
     </Card>
   );
 }
 
 function HospitalSettings({ hospitalId }: { hospitalId: string }) {
-  const qc = useQueryClient();
-  const q = useQuery({ queryKey: ['hospital', hospitalId], queryFn: async () => unwrap(await api.GET('/api/v1/hospitals/{hospitalId}', { params: { path: { hospitalId } } })) });
+  const q = useHospital(hospitalId);
   const [fee, setFee] = useState<string | null>(null);
-  const save = useMutation({
-    mutationFn: async () => unwrap(await api.PATCH('/api/v1/hospitals/{hospitalId}', { params: { path: { hospitalId } }, body: { consultationFeeKobo: Math.round(Number(fee) * 100) } })),
-    onSuccess: () => { toast.success('Saved'); void qc.invalidateQueries({ queryKey: ['hospital', hospitalId] }); },
-    onError: (e) => toast.error(e.message),
-  });
+  const save = useUpdateHospital(hospitalId, { onSuccess: () => toast.success('Saved'), onError: (e) => toast.error(e.message) });
+  const uploadDoc = useUploadHospitalDocument(hospitalId, { onSuccess: () => toast.success('Uploaded'), onError: (e) => toast.error(e.message) });
+  const [closing, setClosing] = useState(false);
   const ref = useRef<HTMLInputElement>(null);
   if (q.isLoading || !q.data) return <PageLoader />;
   return (
@@ -248,43 +324,78 @@ function HospitalSettings({ hospitalId }: { hospitalId: string }) {
       <Card>
         <h2 className="mb-3 font-semibold">Consultation fee</h2>
         <Field label="Fee (₦)" hint="Charged before a non-emergency doctor consultation starts. Emergencies are never charged up-front."><Input type="number" min={0} value={fee ?? String((q.data.consultationFeeKobo ?? 0) / 100)} onChange={(e) => setFee(e.target.value)} /></Field>
-        <Button loading={save.isPending} disabled={fee === null} onClick={() => save.mutate()}>Save</Button>
+        <Button loading={save.isPending} disabled={fee === null} onClick={() => save.mutate({ consultationFeeKobo: Math.round(Number(fee) * 100) })}>Save</Button>
       </Card>
       <Card>
         <h2 className="mb-1 font-semibold">Verification documents</h2>
         <p className="mb-3 text-sm text-muted">Status: <Pill tone={q.data.verificationStatus === 'VERIFIED' ? 'green' : 'orange'}>{q.data.verificationStatus.toLowerCase()}</Pill>. Upload your registration certificate or accreditation (PDF or photo).</p>
         <input ref={ref} type="file" accept=".pdf,image/*" className="mb-3 block text-sm" />
-        <Button variant="secondary" onClick={async () => {
+        <Button variant="secondary" loading={uploadDoc.isPending} onClick={() => {
           const file = ref.current?.files?.[0];
           if (!file) return;
           const form = new FormData();
           form.append('file', file);
-          try { await upload(`/api/v1/hospitals/${hospitalId}/documents`, form); toast.success('Uploaded'); } catch (e) { toast.error(e instanceof Error ? e.message : 'Upload failed'); }
+          uploadDoc.mutate(form);
         }}>Upload document</Button>
       </Card>
+      <Card className="border border-red-200 md:col-span-2">
+        <h2 className="mb-1 font-semibold text-red-700">Close this hospital on SmartDoc</h2>
+        <p className="mb-3 text-sm text-muted">All your doctors lose access through this hospital, open consultations go back to the queue, and patients' consent to share records with you ends. This cannot be undone.</p>
+        <Button variant="danger" onClick={() => setClosing(true)}>Close hospital…</Button>
+      </Card>
+      <CloseHospitalModal open={closing} onClose={() => setClosing(false)} hospitalId={hospitalId} hospitalName={q.data.name} />
     </div>
+  );
+}
+
+function CloseHospitalModal({ open, onClose, hospitalId, hospitalName }: { open: boolean; onClose: () => void; hospitalId: string; hospitalName: string }) {
+  const { signOut } = useAuth();
+  const mfa = useMfaStatus();
+  const reauth = useReauth();
+  const [confirmName, setConfirmName] = useState('');
+  const [reason, setReason] = useState('');
+  const needs2fa = !!mfa.data?.enabled;
+  const m = useCloseHospital(hospitalId, {
+    onSuccess: (r) => {
+      toast.success(`${hospitalName} is closed. ${r.doctorsRemoved} doctor(s) removed${r.requeued ? `, ${r.requeued} consultation(s) re-queued` : ''}.`);
+      void signOut();
+    },
+    onError: (e) => toast.error(e.message),
+  });
+  const matches = confirmName.trim().toLowerCase() === hospitalName.trim().toLowerCase();
+  return (
+    <Modal open={open} onClose={onClose} title="Close hospital">
+      <div className="mb-4 rounded-lg bg-red-50 p-3 text-sm text-red-800">
+        <p className="mb-1 font-semibold">This permanently closes {hospitalName} on SmartDoc.</p>
+        <ul className="list-disc space-y-1 pl-5">
+          <li>Every doctor loses access through this hospital (doctors with other hospitals keep those).</li>
+          <li>Open consultations go back to the queue; no patient is left without a doctor.</li>
+          <li>Administrator accounts with no other hospital are closed. You will be signed out.</li>
+          <li>Records stay in the audit trail as the law requires.</li>
+        </ul>
+      </div>
+      <Field label={`Type the hospital name to confirm: ${hospitalName}`}><Input value={confirmName} onChange={(e) => setConfirmName(e.target.value)} /></Field>
+      <Field label="Reason (optional)"><Textarea value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
+      <ReauthFields state={reauth} needsSecondFactor={needs2fa} />
+      <div className="flex gap-2">
+        <Button variant="secondary" className="flex-1" onClick={onClose}>Cancel</Button>
+        <Button
+          variant="danger" className="flex-1"
+          loading={m.isPending}
+          disabled={!matches || !reauthReady(reauth.value, needs2fa)}
+          onClick={() => m.mutate({ ...reauth.value, confirmName: confirmName.trim(), reason: reason.trim() || undefined })}
+        >Close hospital</Button>
+      </div>
+    </Modal>
   );
 }
 
 export function HospitalAudit() {
   const hospitalId = useHospitalId();
-  const q = useQuery({ queryKey: ['hospital-audit', hospitalId], queryFn: async () => unwrap(await api.GET('/api/v1/hospitals/{hospitalId}/audit', { params: { path: { hospitalId }, query: { page: 1, pageSize: 100 } } })) });
   return (
     <Page wide>
-      <PageHeader title="Audit log" subtitle="Actions taken by members of your hospital." />
-      {q.isLoading ? <PageLoader /> : <AuditTable rows={(q.data ?? []).map((r) => ({ at: r.at, who: r.actorName, action: r.action, resource: `${r.resourceType}${r.resourceId ? ` ${r.resourceId.slice(0, 8)}` : ''}` }))} />}
+      <PageHeader title="Audit trail" subtitle="What your doctors and administrators did on SmartDoc — including every patient record they opened." />
+      <AuditViewer scope={`hospital:${hospitalId}`} load={(query) => hospitalsService.audit(hospitalId, query)} />
     </Page>
-  );
-}
-
-export function AuditTable({ rows }: { rows: { at: string; who: string; action: string; resource: string }[] }) {
-  if (!rows.length) return <Empty>No entries.</Empty>;
-  return (
-    <div className="overflow-x-auto rounded-xl bg-surface">
-      <table className="w-full min-w-[600px] text-left text-sm">
-        <thead className="text-xs text-muted"><tr><th className="p-3">When</th><th className="p-3">Who</th><th className="p-3">Action</th><th className="p-3">Resource</th></tr></thead>
-        <tbody className="divide-y divide-line">{rows.map((r, i) => <tr key={i}><td className="p-3 whitespace-nowrap text-muted">{fmtDateTime(r.at)}</td><td className="p-3">{r.who}</td><td className="p-3 font-mono text-xs">{r.action}</td><td className="p-3 font-mono text-xs">{r.resource}</td></tr>)}</tbody>
-      </table>
-    </div>
   );
 }

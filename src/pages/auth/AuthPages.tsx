@@ -1,12 +1,16 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
 import { useTranslation } from 'react-i18next';
-import { useQuery } from '@tanstack/react-query';
-import { QRCodeSVG } from 'qrcode.react';
 import { toast } from 'react-toastify';
 import { FiEye, FiEyeOff } from 'react-icons/fi';
-import { api, ApiError, fieldErrors, unwrap, type SessionPayload } from '../../api/client';
+import { type SessionPayload } from '../../api/http';
+import { ApiError, fieldErrors } from '../../api/errors';
 import { useAuth } from '../../auth/AuthContext';
+import { authService, mfaService } from '../../services/auth.service';
+import { useQuery } from '@tanstack/react-query';
+import { keys } from '../../hooks/keys';
+import { usePayment } from '../../hooks/care';
+import { AuthenticatorEnrol, RecoveryCodes } from '../../components/RecoveryCodes';
 import { Button, Field, Input, PageLoader, ErrorNote } from '../../ui';
 import { AuthLayout } from './AuthLayout';
 import i18n from '../../i18n';
@@ -35,13 +39,17 @@ export function Login() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [mfaToken, setMfaToken] = useState<string | null>(null);
+  const [useRecovery, setUseRecovery] = useState(false);
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const next = (location.state as { from?: string } | null)?.from ?? '/app';
 
-  const finish = (s: SessionPayload) => {
+  const finish = (s: SessionPayload, recoveryCodesLeft?: number | null) => {
     applySession(s);
+    if (recoveryCodesLeft !== undefined && recoveryCodesLeft !== null && recoveryCodesLeft <= 2) {
+      toast.warning(`You have ${recoveryCodesLeft} recovery code${recoveryCodesLeft === 1 ? '' : 's'} left. Create new ones in Profile → Security.`, { autoClose: false });
+    }
     navigate(s.mfaSetupRequired ? '/mfa/setup' : next, { replace: true });
   };
 
@@ -51,15 +59,16 @@ export function Login() {
     setError(null);
     try {
       if (mfaToken) {
-        finish(unwrap(await api.POST('/api/v1/auth/login/mfa', { body: { mfaToken, code } })) as SessionPayload);
+        const r = await authService.loginMfa(mfaToken, useRecovery ? { recoveryCode: code.trim() } : { code });
+        finish(r as unknown as SessionPayload, r.recoveryCodesLeft);
         return;
       }
-      const res = unwrap(await api.POST('/api/v1/auth/login', { body: { email, password } }));
+      const res = await authService.login(email, password);
       if (res.mfaRequired) setMfaToken(res.mfaToken);
       else finish(res as unknown as SessionPayload);
     } catch (err) {
       if (err instanceof ApiError && (err.details as { code?: string } | undefined)?.code === 'EMAIL_NOT_VERIFIED') {
-        await api.POST('/api/v1/auth/verify-email/resend', { body: { email } });
+        await authService.resendVerification(email).catch(() => undefined);
         navigate('/verify-email', { state: { email } });
         return;
       }
@@ -71,20 +80,33 @@ export function Login() {
 
   if (mfaToken) {
     return (
-      <AuthLayout title={t('auth.mfaTitle')} subtitle={t('auth.mfaSubtitle')}>
+      <AuthLayout
+        title={t('auth.mfaTitle')}
+        subtitle={useRecovery ? 'Enter one of the recovery codes you saved when you turned on two-step verification. Each code works once.' : t('auth.mfaSubtitle')}
+        footer={<button type="button" className="underline" onClick={() => { setMfaToken(null); setCode(''); setUseRecovery(false); }}>Use a different account</button>}
+      >
         <form onSubmit={submit} className="flex flex-1 flex-col">
-          {error && <ErrorNote error={new Error(error)} />}
-          <Field label={t('auth.code')} htmlFor="code">
-            <Input id="code" inputMode="numeric" autoComplete="one-time-code" pattern="\d{6}" maxLength={6} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} autoFocus required />
-          </Field>
-          <Button type="submit" loading={busy} className="mt-auto w-full sm:mt-4">{t('auth.verify')}</Button>
+          {error && <div className="mb-4"><ErrorNote error={new Error(error)} /></div>}
+          {useRecovery ? (
+            <Field label="Recovery code" htmlFor="rcode">
+              <Input id="rcode" autoComplete="off" autoCapitalize="characters" placeholder="XXXXX-XXXXX" value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} autoFocus required />
+            </Field>
+          ) : (
+            <Field label={t('auth.code')} htmlFor="code">
+              <Input id="code" inputMode="numeric" autoComplete="one-time-code" pattern="\d{6}" maxLength={6} className="text-center text-2xl tracking-[0.5em]" value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} autoFocus required />
+            </Field>
+          )}
+          <button type="button" className="mb-6 self-start text-sm underline" onClick={() => { setUseRecovery(!useRecovery); setCode(''); setError(null); }}>
+            {useRecovery ? 'Use my authenticator app' : "Can't use your authenticator? Use a recovery code"}
+          </button>
+          <Button type="submit" loading={busy} className="mt-auto w-full sm:mt-0">{t('auth.verify')}</Button>
         </form>
       </AuthLayout>
     );
   }
 
   return (
-    <AuthLayout title={t('auth.loginTitle')} subtitle={t('auth.loginSubtitle')} footer={<>{t('auth.noAccount')} <Link className="font-semibold text-ink underline" to="/">{t('auth.register')}</Link></>}>
+    <AuthLayout title={t('auth.loginTitle')} subtitle={t('auth.loginSubtitle')} footer={<>{t('auth.noAccount')} <Link className="font-semibold text-ink underline" to="/">{t('auth.register')}</Link> · <Link className="underline" to="/help">Help</Link></>}>
       <form onSubmit={submit} className="flex flex-1 flex-col">
         {error && <div className="mb-4"><ErrorNote error={new Error(error)} /></div>}
         <Field label={t('common.email')} htmlFor="email"><Input id="email" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} required /></Field>
@@ -112,9 +134,7 @@ export function RegisterPatient() {
     setBusy(true);
     setErrors({});
     try {
-      unwrap(await api.POST('/api/v1/auth/register/patient', {
-        body: { ...f, phone: f.phone || undefined, preferredLanguage: lang(), acceptDataProcessing: consent as true },
-      }));
+      await authService.registerPatient({ ...f, phone: f.phone || undefined, preferredLanguage: lang(), acceptDataProcessing: consent as true });
       navigate('/verify-email', { state: { email: f.email } });
     } catch (err) {
       const fe = fieldErrors(err);
@@ -163,17 +183,15 @@ export function RegisterHospital() {
     setBusy(true);
     setErrors({});
     try {
-      unwrap(await api.POST('/api/v1/auth/register/hospital', {
-        body: {
-          hospital: {
-            name: h.name, registrationNumber: h.registrationNumber, email: h.email, phone: h.phone || undefined, address: h.address || undefined, city: h.city || undefined,
-            state: h.state || undefined, website: h.website || undefined, specialties: h.specialties.split(',').map((s) => s.trim()).filter(Boolean),
-            emergencyServices: h.emergencyServices, bedCapacity: h.bedCapacity ? Number(h.bedCapacity) : undefined,
-          },
-          admin: { ...a, phone: a.phone || undefined },
-          acceptTerms: terms as true,
+      await authService.registerHospital({
+        hospital: {
+          name: h.name, registrationNumber: h.registrationNumber, email: h.email, phone: h.phone || undefined, address: h.address || undefined, city: h.city || undefined,
+          state: h.state || undefined, website: h.website || undefined, specialties: h.specialties.split(',').map((s) => s.trim()).filter(Boolean),
+          emergencyServices: h.emergencyServices, bedCapacity: h.bedCapacity ? Number(h.bedCapacity) : undefined,
         },
-      }));
+        admin: { ...a, phone: a.phone || undefined },
+        acceptTerms: terms as true,
+      });
       navigate('/verify-email', { state: { email: a.email, hospital: true } });
     } catch (err) {
       const fe = fieldErrors(err);
@@ -241,7 +259,7 @@ export function VerifyEmail() {
     setBusy(true);
     setError(null);
     try {
-      unwrap(await api.POST('/api/v1/auth/verify-email', { body: { email, code } }));
+      await authService.verifyEmail(email, code);
       toast.success(t('auth.verified'));
       navigate('/login', { replace: true });
     } catch (err) {
@@ -257,7 +275,7 @@ export function VerifyEmail() {
         {error && <div className="mb-4"><ErrorNote error={new Error(error)} /></div>}
         {!state?.email && <Field label={t('common.email')} htmlFor="ve"><Input id="ve" type="email" value={email} onChange={(e) => setEmail(e.target.value)} required /></Field>}
         <Field label={t('auth.code')} htmlFor="vc"><Input id="vc" inputMode="numeric" autoComplete="one-time-code" maxLength={6} className="text-center text-2xl tracking-[0.5em]" value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} required autoFocus /></Field>
-        <button type="button" className="mb-6 self-start text-sm underline" onClick={async () => { await api.POST('/api/v1/auth/verify-email/resend', { body: { email } }); toast.info(t('auth.resent')); }}>{t('auth.resend')}</button>
+        <button type="button" className="mb-6 self-start text-sm underline" onClick={async () => { await authService.resendVerification(email).catch(() => undefined); toast.info(t('auth.resent')); }}>{t('auth.resend')}</button>
         <Button type="submit" loading={busy} className="mt-auto w-full sm:mt-0">{t('auth.verify')}</Button>
       </form>
     </AuthLayout>
@@ -276,7 +294,7 @@ export function ForgotPassword() {
       <form className="flex flex-1 flex-col" onSubmit={async (e) => {
         e.preventDefault();
         setBusy(true);
-        await api.POST('/api/v1/auth/password/forgot', { body: { email } });
+        await authService.forgotPassword(email).catch(() => undefined);
         setBusy(false);
         navigate('/reset-password', { state: { email } });
       }}>
@@ -301,7 +319,7 @@ export function ResetPassword() {
         setBusy(true);
         setErrors({});
         try {
-          unwrap(await api.POST('/api/v1/auth/password/reset', { body: f }));
+          await authService.resetPassword(f);
           toast.success(t('auth.resetDone'));
           navigate('/login', { replace: true });
         } catch (err) {
@@ -321,33 +339,69 @@ export function ResetPassword() {
   );
 }
 
-// ─── Invitation acceptance (doctors / staff) ───────────────────────────────
+// ─── Invitation acceptance ─────────────────────────────────────────────────
 
 export function AcceptInvite() {
   const { token = '' } = useParams();
   const navigate = useNavigate();
-  const invite = useQuery({ queryKey: ['invite', token], queryFn: async () => unwrap(await api.GET('/api/v1/auth/invites/{token}', { params: { path: { token } } })), retry: false });
+  const { user, reloadUser } = useAuth();
+  const invite = useQuery({ queryKey: keys.invite(token), queryFn: () => authService.invite(token), retry: false });
   const [f, setF] = useState({ password: '', phone: '', mdcnLicenseNumber: '', specialty: '' });
   const [terms, setTerms] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
 
   if (invite.isLoading) return <PageLoader />;
-  if (invite.isError || !invite.data) return <AuthLayout title="Invitation not found"><p className="text-sm text-muted">This link has expired or was already used. Ask your hospital administrator to send a new invitation.</p></AuthLayout>;
-  const isDoctor = invite.data.role === 'DOCTOR';
+  if (invite.isError || !invite.data) return <AuthLayout title="Invitation not found"><p className="text-sm text-muted">This link has expired or was already used. Ask the hospital to send a new invitation.</p></AuthLayout>;
+  const inv = invite.data;
+  const isDoctor = inv.role === 'DOCTOR';
+  const as = isDoctor ? 'a doctor' : 'a hospital administrator';
+
+  // Already on SmartDoc (e.g. a doctor who works with another hospital): one account, joined to this hospital too.
+  if (inv.accountExists) {
+    const signedInAsInvitee = user?.email.toLowerCase() === inv.email.toLowerCase();
+    return (
+      <AuthLayout title={`Join ${inv.hospitalName}`} subtitle={`${inv.hospitalName} invited ${inv.email} to join as ${as}. You already have a SmartDoc account, so you keep it and add this hospital.`}>
+        {errors.general && <div className="mb-4"><ErrorNote error={new Error(errors.general)} /></div>}
+        {signedInAsInvitee ? (
+          <>
+            <ul className="mb-6 list-disc space-y-1 pl-5 text-sm">
+              <li>You keep your other hospitals and your licence check.</li>
+              <li>{inv.hospitalName} can see the cases you handle for its patients, and can end your access at any time. You can also leave it from your profile.</li>
+            </ul>
+            <Button loading={busy} className="mt-auto w-full sm:mt-0" onClick={async () => {
+              setBusy(true);
+              try {
+                const r = await authService.joinInvite(token);
+                await reloadUser();
+                toast.success(`You joined ${r.hospitalName}.`);
+                navigate('/app', { replace: true });
+              } catch (err) {
+                setErrors({ general: err instanceof Error ? err.message : 'Could not join' });
+              } finally {
+                setBusy(false);
+              }
+            }}>Join {inv.hospitalName}</Button>
+          </>
+        ) : (
+          <>
+            <p className="mb-6 text-sm">{user ? `You're signed in as ${user.email}. Sign out, then sign in as ${inv.email} to accept.` : `Sign in as ${inv.email} to accept.`}</p>
+            <Button className="mt-auto w-full sm:mt-0" onClick={() => navigate('/login', { state: { from: `/invite/${token}` } })}>Sign in to accept</Button>
+          </>
+        )}
+      </AuthLayout>
+    );
+  }
 
   return (
-    <AuthLayout title={`Join ${invite.data.hospitalName}`} subtitle={`You’re setting up ${invite.data.email} as ${isDoctor ? 'a doctor' : invite.data.role === 'ADMIN' ? 'an administrator' : 'a staff member'}.`}>
+    <AuthLayout title={`Join ${inv.hospitalName}`} subtitle={`You're setting up ${inv.email} as ${as}.`}>
       <form className="flex flex-1 flex-col" onSubmit={async (e) => {
         e.preventDefault();
         setBusy(true);
         setErrors({});
         try {
-          unwrap(await api.POST('/api/v1/auth/invites/{token}/accept', {
-            params: { path: { token } },
-            body: { password: f.password, phone: f.phone || undefined, mdcnLicenseNumber: isDoctor ? f.mdcnLicenseNumber : undefined, specialty: f.specialty || undefined, acceptTerms: terms as true },
-          }));
-          toast.success('Account created. Sign in to set up two-step verification.');
+          await authService.acceptInvite(token, { password: f.password, phone: f.phone || undefined, mdcnLicenseNumber: isDoctor ? f.mdcnLicenseNumber : undefined, specialty: f.specialty || undefined, acceptTerms: terms as true });
+          toast.success('Account created. Sign in to continue — we recommend turning on two-step verification.');
           navigate('/login', { replace: true });
         } catch (err) {
           const fe = fieldErrors(err);
@@ -365,31 +419,44 @@ export function AcceptInvite() {
         )}
         <Field label="Phone (for urgent case alerts)" htmlFor="iph" error={errors.phone}><Input id="iph" type="tel" value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} /></Field>
         <Field label="Choose a password" htmlFor="ipw" error={errors.password} hint="At least 10 characters with upper and lower case, a number and a symbol."><PasswordInput id="ipw" value={f.password} onChange={(v) => setF({ ...f, password: v })} autoComplete="new-password" /></Field>
-        <label className="mb-6 flex gap-3 text-sm"><input type="checkbox" checked={terms} onChange={(e) => setTerms(e.target.checked)} className="mt-0.5 h-4 w-4 accent-black" required />I agree to SmartDoc’s terms and confidentiality obligations for patient data.</label>
+        <label className="mb-6 flex gap-3 text-sm"><input type="checkbox" checked={terms} onChange={(e) => setTerms(e.target.checked)} className="mt-0.5 h-4 w-4 accent-black" required />I agree to SmartDoc's terms and confidentiality obligations for patient data.</label>
         <Button type="submit" loading={busy} className="mt-auto w-full sm:mt-0">Create account</Button>
       </form>
     </AuthLayout>
   );
 }
 
-// ─── MFA enrolment (mandatory for staff) ───────────────────────────────────
+// ─── Two-step verification enrolment (recommended; required only where policy says so) ──
 
 export function MfaSetup() {
-  const { applySession, signOut } = useAuth();
+  const { applySession, signOut, mfaSetupRequired } = useAuth();
   const navigate = useNavigate();
   const [setup, setSetup] = useState<{ otpauthUrl: string; secret: string } | null>(null);
+  const [codes, setCodes] = useState<string[] | null>(null);
   const [code, setCode] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    void api.POST('/api/v1/auth/mfa/setup').then((r) => {
-      try { setSetup(unwrap(r)); } catch (e) { setError(e instanceof Error ? e.message : 'Could not start setup'); }
-    });
+    mfaService.setup().then(setSetup, (e: unknown) => setError(e instanceof Error ? e.message : 'Could not start setup'));
   }, []);
 
+  if (codes) {
+    return (
+      <AuthLayout title="Save your recovery codes" subtitle="Two-step verification is on.">
+        <RecoveryCodes codes={codes} onDone={() => navigate('/app', { replace: true })} doneLabel="Continue to SmartDoc" />
+      </AuthLayout>
+    );
+  }
+
   return (
-    <AuthLayout title="Protect your account" subtitle="SmartDoc requires two-step verification for anyone who can see patient records." footer={<button className="underline" onClick={() => void signOut().then(() => navigate('/'))}>Sign out</button>}>
+    <AuthLayout
+      title="Turn on two-step verification"
+      subtitle={mfaSetupRequired ? 'Your organisation requires two-step verification for your role.' : 'Recommended: even if someone learns your password, they can’t sign in without your phone.'}
+      footer={mfaSetupRequired
+        ? <button className="underline" onClick={() => void signOut().then(() => navigate('/'))}>Sign out</button>
+        : <button className="underline" onClick={() => navigate('/app', { replace: true })}>Not now</button>}
+    >
       {error && <div className="mb-4"><ErrorNote error={new Error(error)} /></div>}
       {!setup ? <PageLoader /> : (
         <form className="flex flex-1 flex-col" onSubmit={async (e) => {
@@ -397,24 +464,18 @@ export function MfaSetup() {
           setBusy(true);
           setError(null);
           try {
-            applySession(unwrap(await api.POST('/api/v1/auth/mfa/enable', { body: { code } })) as SessionPayload);
-            toast.success('Two-step verification is on.');
-            navigate('/app', { replace: true });
+            const r = await mfaService.enable(code);
+            applySession(r as unknown as SessionPayload);
+            setCodes(r.recoveryCodes);
           } catch (err) {
             setError(err instanceof Error ? err.message : 'Invalid code');
           } finally {
             setBusy(false);
           }
         }}>
-          <ol className="mb-4 list-decimal space-y-1 pl-5 text-sm">
-            <li>Install an authenticator app (Google Authenticator, Microsoft Authenticator, Authy).</li>
-            <li>Scan this code, or enter the key manually.</li>
-            <li>Type the 6-digit code it shows.</li>
-          </ol>
-          <div className="mb-4 flex justify-center rounded-lg bg-surface p-4"><QRCodeSVG value={setup.otpauthUrl} size={176} /></div>
-          <p className="mb-4 break-all rounded-md bg-surface p-2 text-center font-mono text-xs">{setup.secret}</p>
-          <Field label="6-digit code" htmlFor="mc"><Input id="mc" inputMode="numeric" maxLength={6} autoComplete="one-time-code" value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} required /></Field>
-          <Button type="submit" loading={busy} className="mt-auto w-full sm:mt-0">Turn on</Button>
+          <AuthenticatorEnrol otpauthUrl={setup.otpauthUrl} secret={setup.secret} />
+          <Field label="6-digit code from the app" htmlFor="mc"><Input id="mc" inputMode="numeric" maxLength={6} autoComplete="one-time-code" className="text-center text-2xl tracking-[0.5em]" value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} required /></Field>
+          <Button type="submit" loading={busy} disabled={code.length !== 6} className="mt-auto w-full sm:mt-0">Turn on</Button>
         </form>
       )}
     </AuthLayout>
@@ -425,17 +486,17 @@ export function PaymentReturn() {
   const [params] = useSearchParams();
   const navigate = useNavigate();
   const reference = params.get('reference') ?? params.get('trxref') ?? '';
-  const q = useQuery({
-    queryKey: ['payment', reference],
-    queryFn: async () => unwrap(await api.GET('/api/v1/payments/{reference}', { params: { path: { reference } } })),
-    enabled: !!reference,
-    refetchInterval: (query) => (query.state.data?.status === 'PENDING' ? 3000 : false),
-  });
+  const q = usePayment(reference);
   useEffect(() => {
     if (q.data?.status === 'SUCCESS') {
       toast.success('Payment received.');
       navigate('/app/consultations', { replace: true });
     }
   }, [q.data?.status, navigate]);
+  useEffect(() => {
+    if (q.data?.status !== 'PENDING') return;
+    const id = setTimeout(() => void q.refetch(), 3000);
+    return () => clearTimeout(id);
+  }, [q]);
   return <AuthLayout title="Confirming payment…">{q.data?.status === 'FAILED' ? <ErrorNote error={new Error('Payment failed. You can try again from your consultation.')} /> : <PageLoader />}</AuthLayout>;
 }

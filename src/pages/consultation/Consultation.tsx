@@ -1,12 +1,15 @@
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router';
 import { useTranslation } from 'react-i18next';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'react-toastify';
 import { IoArrowBack } from 'react-icons/io5';
 import { LuPhone, LuVideo, LuPanelRight } from 'react-icons/lu';
-import { api, unwrap, upload, type Message, type SendResult } from '../../api/client';
+import { type Message, type SendResult } from '../../types/api';
 import { useMe } from '../../auth/AuthContext';
+import { encountersService } from '../../services/care.service';
+import { keys } from '../../hooks/keys';
+import { useAcceptCase, useCloseConsultation, useEncounter, useMessages, usePayForConsultation, useRequestDoctor, useStartCall } from '../../hooks/care';
 import { useSocket } from '../../realtime/RealtimeContext';
 import { Button, ErrorNote, PageLoader, StatusPill, TriagePill, naira, cx } from '../../ui';
 import { openCall } from '../../components/CallLayer';
@@ -30,11 +33,11 @@ export default function Consultation() {
   const [panelOpen, setPanelOpen] = useState(false);
   const isDoctor = me.role === 'DOCTOR';
 
-  const encounter = useQuery({ queryKey: ['encounter', id], queryFn: async () => unwrap(await api.GET('/api/v1/encounters/{id}', { params: { path: { id } } })) });
-  const messages = useQuery({ queryKey: ['messages', id], queryFn: async () => unwrap(await api.GET('/api/v1/encounters/{id}/messages', { params: { path: { id }, query: { limit: 200 } } })) });
+  const encounter = useEncounter(id);
+  const messages = useMessages(id);
 
   const addMessage = (m: Message) =>
-    qc.setQueryData<Message[]>(['messages', id], (old = []) => (old.some((x) => x.id === m.id) ? old : [...old, m]));
+    qc.setQueryData<Message[]>(keys.messages(id), (old = []) => (old.some((x) => x.id === m.id) ? old : [...old, m]));
 
   // Live updates for this consultation
   useEffect(() => {
@@ -56,7 +59,7 @@ export default function Consultation() {
   }, [socket, id, me.id]);
 
   // Mark as read when opened / when new messages arrive
-  useEffect(() => { if (messages.data?.length) void api.POST('/api/v1/encounters/{id}/read', { params: { path: { id } } }); }, [id, messages.data?.length]);
+  useEffect(() => { if (messages.data?.length) void encountersService.markRead(id).catch(() => undefined); }, [id, messages.data?.length]);
 
   // Offline outbox: queued texts are retried with the same idempotency key, so nothing is duplicated.
   async function sendText(text: string, key = newKey()) {
@@ -64,7 +67,7 @@ export default function Consultation() {
     if (!navigator.onLine) return;
     if (!isDoctor) setAiThinking(encounter.data?.status === 'AI_INTAKE' || encounter.data?.status === 'AWAITING_DOCTOR');
     try {
-      const res = unwrap(await api.POST('/api/v1/encounters/{id}/messages', { params: { path: { id } }, body: { text, idempotencyKey: key } }));
+      const res = await encountersService.sendText(id, text, key);
       afterSend(res);
       setPending((p) => p.filter((x) => x.key !== key));
     } catch (e) {
@@ -88,11 +91,16 @@ export default function Consultation() {
   function afterSend(res: SendResult) {
     addMessage(res.message);
     if (res.aiMessage) addMessage(res.aiMessage);
-    if (res.emergency || res.triageLevel !== encounter.data?.triageLevel) void qc.invalidateQueries({ queryKey: ['encounter', id] });
-    void qc.invalidateQueries({ queryKey: ['messages', id] });
+    if (res.emergency || res.triageLevel !== encounter.data?.triageLevel) void qc.invalidateQueries({ queryKey: keys.encounter(id) });
+    void qc.invalidateQueries({ queryKey: keys.messages(id) });
   }
 
-  async function sendFile(kind: 'voice' | 'image', blob: Blob, durationSec?: number) {
+  async function sendFile(kind: 'voice' | 'image' | 'video', blob: Blob, durationSec?: number) {
+    const limitMb = kind === 'video' ? 50 : 15;
+    if (blob.size > limitMb * 1024 * 1024) {
+      toast.error(`That file is too large (max ${limitMb} MB).`);
+      return;
+    }
     const form = new FormData();
     form.append('kind', kind);
     form.append('idempotencyKey', newKey());
@@ -100,7 +108,7 @@ export default function Consultation() {
     form.append('file', blob, kind === 'voice' ? 'voice-note.webm' : (blob as File).name || 'photo.jpg');
     if (!isDoctor) setAiThinking(true);
     try {
-      afterSend(await upload<SendResult>(`/api/v1/encounters/${id}/attachments`, form));
+      afterSend(await encountersService.sendAttachment(id, form));
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Upload failed');
     } finally {
@@ -108,30 +116,12 @@ export default function Consultation() {
     }
   }
 
-  const accept = useMutation({
-    mutationFn: async () => unwrap(await api.POST('/api/v1/clinical/encounters/{id}/accept', { params: { path: { id } } })),
-    onSuccess: () => { void qc.invalidateQueries({ queryKey: ['encounter', id] }); void qc.invalidateQueries({ queryKey: ['queue'] }); },
-    onError: (e) => toast.error(e.message),
-  });
-  const requestDoctor = useMutation({
-    mutationFn: async () => unwrap(await api.POST('/api/v1/encounters/{id}/request-doctor', { params: { path: { id } } })),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: ['encounter', id] }),
-    onError: (e) => toast.error(e.message),
-  });
-  const pay = useMutation({
-    mutationFn: async () => unwrap(await api.POST('/api/v1/payments/encounters/{id}', { params: { path: { id } }, body: { callbackUrl: `${window.location.origin}/payments/return` } })),
-    onSuccess: (p) => { if (p.authorizationUrl) window.location.href = p.authorizationUrl; },
-    onError: (e) => toast.error(e.message),
-  });
-  const close = useMutation({
-    mutationFn: async () => unwrap(await api.POST('/api/v1/encounters/{id}/close', { params: { path: { id } }, body: {} })),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: ['encounter', id] }),
-  });
-  const startCall = useMutation({
-    mutationFn: async (type: 'AUDIO' | 'VIDEO') => unwrap(await api.POST('/api/v1/clinical/encounters/{id}/calls', { params: { path: { id } }, body: { type } })),
-    onSuccess: (c) => openCall(c),
-    onError: (e) => toast.error(e.message),
-  });
+  const onError = (e: Error) => toast.error(e.message);
+  const accept = useAcceptCase({ onError });
+  const requestDoctor = useRequestDoctor(id, { onError });
+  const pay = usePayForConsultation(id, { onSuccess: (p) => { if (p.authorizationUrl) window.location.href = p.authorizationUrl; }, onError });
+  const close = useCloseConsultation(id, { onError });
+  const startCall = useStartCall(id, { onSuccess: (c) => openCall(c), onError });
 
   if (encounter.isLoading || messages.isLoading) return <PageLoader />;
   if (encounter.error || !encounter.data) return <div className="p-6"><ErrorNote error={encounter.error ?? new Error('Not found')} /></div>;
@@ -185,7 +175,7 @@ export default function Consultation() {
         {waitingForMe && (
           <div className="flex items-center justify-between gap-3 bg-surface px-4 py-3 sm:px-6">
             <p className="text-sm">This patient is waiting for a doctor.</p>
-            <Button loading={accept.isPending} onClick={() => accept.mutate()}>Accept case</Button>
+            <Button loading={accept.isPending} onClick={() => accept.mutate(id)}>Accept case</Button>
           </div>
         )}
         {e.status === 'CLOSED' && <p className="py-3 text-center text-sm text-muted">{t('chat.closed')}</p>}
@@ -194,7 +184,7 @@ export default function Consultation() {
           <Composer
             onText={(text) => void sendText(text)}
             onVoice={(blob, d) => void sendFile('voice', blob, d)}
-            onPhoto={(f) => void sendFile('image', f)}
+            onMedia={(f) => void sendFile(f.type.startsWith('video/') ? 'video' : 'image', f)}
             onTyping={(typing) => socket?.emit('typing', { encounterId: id, typing })}
             placeholder={isDoctor ? 'Write a message to the patient…' : undefined}
           />

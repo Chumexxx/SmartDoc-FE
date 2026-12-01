@@ -3,7 +3,8 @@ import { useTranslation } from 'react-i18next';
 import { toast } from 'react-toastify';
 import { LuPhone, LuPhoneOff, LuVideo } from 'react-icons/lu';
 const CallRoom = lazy(() => import('./CallRoom'));
-import { api, unwrap, type CallCredentials } from '../api/client';
+import { type CallCredentials } from '../types/api';
+import { clinicalService } from '../services/care.service';
 import { useSocket } from '../realtime/RealtimeContext';
 import { Button } from '../ui';
 
@@ -44,7 +45,7 @@ export function CallLayer() {
   async function answer() {
     if (!ringing) return;
     try {
-      setActive(unwrap(await api.POST('/api/v1/clinical/calls/{id}/join', { params: { path: { id: ringing.callId } } })));
+      setActive(await clinicalService.joinCall(ringing.callId));
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Could not join call');
     }
@@ -52,7 +53,7 @@ export function CallLayer() {
   }
 
   async function end(callId: string) {
-    await api.POST('/api/v1/clinical/calls/{id}/end', { params: { path: { id: callId } } }).catch(() => undefined);
+    await clinicalService.endCall(callId).catch(() => undefined);
     setRinging(null);
     setActive(null);
   }

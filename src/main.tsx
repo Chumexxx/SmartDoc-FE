@@ -8,7 +8,7 @@ import './i18n';
 import App from './App';
 import { AuthProvider } from './auth/AuthContext';
 import { RealtimeProvider } from './realtime/RealtimeContext';
-import { ApiError } from './api/client';
+import { ApiError } from './api/errors';
 
 const queryClient = new QueryClient({
   defaultOptions: {

@@ -1,6 +1,9 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { api, onSessionChange, refreshSession, setAccessToken, unwrap, type Me, type SessionPayload } from '../api/client';
+import { onSessionChange, refreshSession, setAccessToken, type SessionPayload } from '../api/http';
+import { type Me } from '../types/api';
+import { meService } from '../services/me.service';
+import { authService } from '../services/auth.service';
 import { setLanguage } from '../i18n';
 
 interface AuthState {
@@ -51,11 +54,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [user]);
 
   const reloadUser = useCallback(async () => {
-    setUser(unwrap(await api.GET('/api/v1/me')));
+    setUser(await meService.me());
   }, []);
 
   const signOut = useCallback(async () => {
-    await api.POST('/api/v1/auth/logout').catch(() => undefined);
+    await authService.logout().catch(() => undefined);
     setAccessToken(null);
     setUser(null);
     qc.clear();

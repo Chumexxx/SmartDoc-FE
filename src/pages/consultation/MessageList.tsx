@@ -1,21 +1,21 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { fileUrl, type Message } from '../../api/client';
+import { filesService } from '../../services/files.service';
+import { type Message } from '../../types/api';
 import { cx } from '../../ui';
 
 function Attachment({ m }: { m: Message }) {
   const [url, setUrl] = useState<string | null>(null);
   const { t } = useTranslation();
   useEffect(() => {
-    if (m.attachment) void fileUrl(m.attachment.id).then(setUrl).catch(() => setUrl(null));
+    if (m.attachment) void filesService.url(m.attachment.id).then(setUrl).catch(() => setUrl(null));
   }, [m.attachment]);
   if (!m.attachment) return null;
-  if (!url) return <p className="text-xs opacity-70">{m.type === 'VOICE_NOTE' ? t('chat.voiceNote') : t('chat.photo')}…</p>;
-  return m.type === 'VOICE_NOTE' ? (
-    <audio controls preload="none" src={url} className="w-60 max-w-full" />
-  ) : (
-    <a href={url} target="_blank" rel="noreferrer"><img src={url} alt={t('chat.photo')} className="max-h-64 rounded-md" /></a>
-  );
+  if (!url) return <p className="text-xs opacity-70">{m.type === 'VOICE_NOTE' ? t('chat.voiceNote') : m.type === 'VIDEO' ? t('chat.video') : t('chat.photo')}…</p>;
+  if (m.type === 'VOICE_NOTE') return <audio controls preload="none" src={url} className="w-60 max-w-full" />;
+  // preload="metadata" shows the first frame and length without downloading the whole video on slow networks.
+  if (m.type === 'VIDEO') return <video controls preload="metadata" playsInline src={url} className="max-h-80 w-72 max-w-full rounded-md bg-black" />;
+  return <a href={url} target="_blank" rel="noreferrer"><img src={url} alt={t('chat.photo')} className="max-h-64 rounded-md" /></a>;
 }
 
 export function MessageList({ messages, meId, typing, aiThinking, pending }: { messages: Message[]; meId: string; typing: boolean; aiThinking: boolean; pending: { key: string; text: string }[] }) {

@@ -10,13 +10,14 @@ interface Props {
   disabled?: boolean;
   onText: (text: string) => void;
   onVoice: (blob: Blob, durationSec: number) => void;
-  onPhoto: (file: File) => void;
+  /** A photo or video chosen from the device (or captured). */
+  onMedia: (file: File) => void;
   onTyping?: (typing: boolean) => void;
   placeholder?: string;
 }
 
 /** Text box with voice-note recording (MediaRecorder) and photo upload. */
-export function Composer({ disabled, onText, onVoice, onPhoto, onTyping, placeholder }: Props) {
+export function Composer({ disabled, onText, onVoice, onMedia, onTyping, placeholder }: Props) {
   const { t } = useTranslation();
   const [text, setText] = useState('');
   const [recording, setRecording] = useState(false);
@@ -74,7 +75,7 @@ export function Composer({ disabled, onText, onVoice, onPhoto, onTyping, placeho
   return (
     <div className="pb-safe border-t border-line bg-white px-3 pt-3 sm:px-6">
       <div className="flex items-end gap-2">
-        <input ref={fileRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) onPhoto(f); e.target.value = ''; }} />
+        <input ref={fileRef} type="file" accept="image/*,video/*" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) onMedia(f); e.target.value = ''; }} />
         <button type="button" disabled={disabled || recording} onClick={() => fileRef.current?.click()} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-xl text-muted hover:bg-surface disabled:opacity-40" aria-label={t('chat.attachPhoto')}><MdAttachFile /></button>
         {recording ? (
           <div className="flex h-11 flex-1 items-center gap-2 rounded-full bg-red-50 px-4 text-sm text-red-700">
