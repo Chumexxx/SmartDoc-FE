@@ -14,7 +14,7 @@ import { Button, Card, Empty, ErrorNote, Input, PageHeader, PageLoader, Select, 
  */
 
 // ─── Chart tokens (reference data-viz palette, light surface) ──────────────
-const C = {
+export const C = {
   series: '#2a78d6',
   previous: '#c3c2b7',
   grid: '#e1e0d9',
@@ -33,11 +33,11 @@ const LEVEL_LABEL: Record<string, string> = { RED: 'Red · emergency', ORANGE: '
 type Period = 'today' | 'last_7' | 'last_30' | 'last_90' | 'month' | 'quarter' | 'year' | 'custom';
 type Compare = 'none' | 'previous_period' | 'previous_year';
 type Group = 'auto' | 'day' | 'week' | 'month';
-interface RangeQ { period: Period; compare: Compare; groupBy: Group; from?: string; to?: string }
+export interface RangeQ { period: Period; compare: Compare; groupBy: Group; from?: string; to?: string }
 
 const PERIOD_LABEL: Record<Period, string> = { today: 'Today', last_7: 'Last 7 days', last_30: 'Last 30 days', last_90: 'Last 90 days', month: 'This month', quarter: 'This quarter', year: 'This year', custom: 'Custom…' };
 
-function useRange(): [RangeQ, (patch: Partial<RangeQ>) => void] {
+export function useRange(): [RangeQ, (patch: Partial<RangeQ>) => void] {
   const [sp, setSp] = useSearchParams();
   const q: RangeQ = {
     period: (sp.get('period') as Period) ?? 'last_30',
@@ -56,9 +56,9 @@ function useRange(): [RangeQ, (patch: Partial<RangeQ>) => void] {
   };
   return [q, set];
 }
-const ready = (q: RangeQ) => q.period !== 'custom' || (!!q.from && !!q.to);
+export const ready = (q: RangeQ) => q.period !== 'custom' || (!!q.from && !!q.to);
 
-function Toolbar({ q, set, range }: { q: RangeQ; set: (p: Partial<RangeQ>) => void; range?: { from: string; to: string; previousFrom: string | null; previousTo: string | null; groupBy: string } }) {
+export function Toolbar({ q, set, range }: { q: RangeQ; set: (p: Partial<RangeQ>) => void; range?: { from: string; to: string; previousFrom: string | null; previousTo: string | null; groupBy: string } }) {
   const today = new Date(Date.now() + 3600_000).toISOString().slice(0, 10);
   return (
     <div className="mb-6 flex flex-wrap items-end gap-3 rounded-xl bg-surface p-3">
@@ -83,8 +83,8 @@ function Toolbar({ q, set, range }: { q: RangeQ; set: (p: Partial<RangeQ>) => vo
 }
 
 // ─── Formatting ────────────────────────────────────────────────────────────
-type Fmt = 'int' | 'pct' | 'naira' | 'secs';
-const fmt = (v: number | null | undefined, f: Fmt = 'int') => {
+export type Fmt = 'int' | 'pct' | 'naira' | 'secs';
+export const fmt = (v: number | null | undefined, f: Fmt = 'int') => {
   if (v === null || v === undefined) return '—';
   if (f === 'pct') return `${v.toFixed(1)}%`;
   if (f === 'naira') return naira(v);
@@ -96,7 +96,7 @@ const shortDate = (d: string, unit: string) => new Date(`${d}T00:00:00Z`).toLoca
 interface Metric { current: number | null; previous: number | null; change: number | null; changePct: number | null }
 
 /** Stat tile: the headline number, then the change against the comparison period (arrow + words, never colour alone). */
-function Kpi({ label, m, f = 'int', goodWhen = 'up', hint }: { label: string; m: Metric; f?: Fmt; goodWhen?: 'up' | 'down' | 'neither'; hint?: string }) {
+export function Kpi({ label, m, f = 'int', goodWhen = 'up', hint }: { label: string; m: Metric; f?: Fmt; goodWhen?: 'up' | 'down' | 'neither'; hint?: string }) {
   const ch = m.change;
   const good = ch === null || ch === 0 || goodWhen === 'neither' ? null : (ch > 0) === (goodWhen === 'up');
   const delta = ch === null ? null : f === 'pct' ? `${ch > 0 ? '+' : ''}${ch.toFixed(1)} pts` : m.changePct === null ? `${ch > 0 ? '+' : ''}${fmt(ch, f)}` : `${m.changePct > 0 ? '+' : ''}${m.changePct.toFixed(1)}%`;
@@ -124,7 +124,7 @@ const niceMax = (v: number) => {
 };
 
 /** Single-series line over time with crosshair + tooltip. */
-function LineChart({ rows, value, unit, f = 'int', height = 180 }: { rows: { bucket: string }[]; value: (r: never) => number; unit: string; f?: Fmt; height?: number }) {
+export function LineChart({ rows, value, unit, f = 'int', height = 180 }: { rows: { bucket: string }[]; value: (r: never) => number; unit: string; f?: Fmt; height?: number }) {
   const [hover, setHover] = useState<number | null>(null);
   const W = 600, H = height, pl = 44, pr = 8, pt = 8, pb = 22;
   const vals = rows.map((r) => (value as (r: { bucket: string }) => number)(r));
@@ -210,12 +210,12 @@ function TriageColumns({ rows, unit }: { rows: ({ bucket: string } & Record<(typ
   );
 }
 
-function Legend({ items }: { items: { label: string; color: string; dashed?: boolean }[] }) {
+export function Legend({ items }: { items: { label: string; color: string; dashed?: boolean }[] }) {
   return <div className="mb-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted">{items.map((i) => <span key={i.label} className="inline-flex items-center gap-1.5"><span className="inline-block h-2.5 w-2.5 rounded-sm" style={{ background: i.color }} />{i.label}</span>)}</div>;
 }
 
 /** Ranked horizontal bars (one hue — magnitude only), value labelled at the end. */
-function BarList({ rows, f = 'int', empty = 'Nothing in this period.' }: { rows: { label: string; value: number; sub?: string }[]; f?: Fmt; empty?: string }) {
+export function BarList({ rows, f = 'int', empty = 'Nothing in this period.' }: { rows: { label: string; value: number; sub?: string }[]; f?: Fmt; empty?: string }) {
   if (!rows.length) return <Empty>{empty}</Empty>;
   const max = Math.max(...rows.map((r) => r.value), 1);
   return (
@@ -266,11 +266,11 @@ function CsvButton({ table, q }: { table: 'timeseries' | 'funnel' | 'geography' 
   );
 }
 
-function Section({ title, action, children, className }: { title: string; action?: ReactNode; children: ReactNode; className?: string }) {
+export function Section({ title, action, children, className }: { title: string; action?: ReactNode; children: ReactNode; className?: string }) {
   return <Card className={className}><div className="mb-3 flex items-center justify-between gap-2"><h2 className="font-semibold">{title}</h2>{action}</div>{children}</Card>;
 }
 
-function Loadable<T>({ q, children }: { q: { isLoading: boolean; error: unknown; data?: T }; children: (d: T) => ReactNode }) {
+export function Loadable<T>({ q, children }: { q: { isLoading: boolean; error: unknown; data?: T }; children: (d: T) => ReactNode }) {
   if (q.isLoading) return <PageLoader />;
   if (q.error || !q.data) return <ErrorNote error={q.error ?? new Error('No data')} />;
   return <>{children(q.data)}</>;

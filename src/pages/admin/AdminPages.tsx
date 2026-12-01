@@ -43,7 +43,8 @@ function AttentionQueue() {
   if (q.isLoading) return <PageLoader />;
   if (q.error || !q.data) return <ErrorNote error={q.error} />;
   const d = q.data;
-  const nothing = !d.hospitalsToVerify.length && !d.doctorsToVerify.length && !d.overdueCases.length && !d.failedPaymentsLast7Days;
+  const support = d.support.urgentOpen + d.support.overdue + d.support.unassigned;
+  const nothing = !d.hospitalsToVerify.length && !d.doctorsToVerify.length && !d.overdueCases.length && !d.failedPaymentsLast7Days && !support;
   return (
     <section className="mt-8">
       <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
@@ -67,6 +68,16 @@ function AttentionQueue() {
             <div className="mb-2 flex justify-between"><h3 className="font-semibold">Doctor licences to check ({d.doctorsToVerify.length})</h3><Link to="/app/admin/verification" className="text-sm underline">Review</Link></div>
             {!d.doctorsToVerify.length ? <p className="text-sm text-muted">None waiting.</p> : <ul className="divide-y divide-line text-sm">{d.doctorsToVerify.map((x) => <li key={x.id} className="flex flex-wrap items-center justify-between gap-2 py-2"><span>{x.name}<span className="text-xs text-muted"> · MDCN {x.mdcn}{x.hospitals.length ? ` · ${x.hospitals.join(', ')}` : ''}</span></span><Ageing {...x} /></li>)}</ul>}
           </Card>
+          {support > 0 && (
+            <Card className={cx(d.support.overdue > 0 && 'bg-orange-50')}>
+              <div className="mb-2 flex justify-between"><h3 className="font-semibold">Support requests</h3><Link to="/app/admin/support" className="text-sm underline">Open desk</Link></div>
+              <ul className="space-y-1 text-sm">
+                {d.support.overdue > 0 && <li><Link to="/app/admin/support?view=breached" className="underline">{d.support.overdue} past their response target</Link></li>}
+                {d.support.urgentOpen > 0 && <li><Link to="/app/admin/support?view=urgent" className="underline">{d.support.urgentOpen} urgent or high priority</Link></li>}
+                {d.support.unassigned > 0 && <li><Link to="/app/admin/support?view=unassigned" className="underline">{d.support.unassigned} not assigned to anyone</Link></li>}
+              </ul>
+            </Card>
+          )}
           {d.failedPaymentsLast7Days > 0 && <Card className="bg-orange-50"><p className="text-sm"><b>{d.failedPaymentsLast7Days}</b> failed payment{d.failedPaymentsLast7Days === 1 ? '' : 's'} in the last 7 days. <Link to="/app/admin/analytics?tab=revenue&period=last_7" className="underline">See revenue</Link></p></Card>}
         </div>
       )}

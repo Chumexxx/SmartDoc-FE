@@ -27,6 +27,23 @@ const AdminVerification = lazy(() => admin().then((m) => ({ default: m.AdminVeri
 const AdminUsers = lazy(() => admin().then((m) => ({ default: m.AdminUsers })));
 const AdminAudit = lazy(() => admin().then((m) => ({ default: m.AdminAudit })));
 const AdminAnalytics = lazy(() => import('./pages/admin/Analytics').then((m) => ({ default: m.AdminAnalytics })));
+const help = () => import('./pages/help/HelpPages');
+const HelpCentre = lazy(() => help().then((m) => ({ default: m.HelpCentre })));
+const HelpArticlePage = lazy(() => help().then((m) => ({ default: m.HelpArticlePage })));
+const ContactPage = lazy(() => help().then((m) => ({ default: m.ContactPage })));
+const PublicTicketView = lazy(() => help().then((m) => ({ default: m.PublicTicketView })));
+const support = () => import('./pages/support/SupportPages');
+const SupportHome = lazy(() => support().then((m) => ({ default: m.SupportHome })));
+const NewTicket = lazy(() => support().then((m) => ({ default: m.NewTicket })));
+const TicketThread = lazy(() => support().then((m) => ({ default: m.TicketThread })));
+const desk = () => import('./pages/admin/SupportDesk');
+const SupportQueue = lazy(() => desk().then((m) => ({ default: m.SupportQueue })));
+const DeskTicket = lazy(() => desk().then((m) => ({ default: m.DeskTicket })));
+const CannedReplies = lazy(() => desk().then((m) => ({ default: m.CannedReplies })));
+const SupportMetrics = lazy(() => desk().then((m) => ({ default: m.SupportMetrics })));
+const HelpAdmin = lazy(() => desk().then((m) => ({ default: m.HelpAdmin })));
+const HelpArticleEditor = lazy(() => desk().then((m) => ({ default: m.HelpArticleEditor })));
+const HelpInsights = lazy(() => desk().then((m) => ({ default: m.HelpInsights })));
 
 type Role = 'PATIENT' | 'DOCTOR' | 'HOSPITAL' | 'ADMIN' | 'SUPER_ADMIN';
 const ADMINS: Role[] = ['ADMIN', 'SUPER_ADMIN'];
@@ -93,6 +110,10 @@ export default function App() {
         <Route path="/reset-password" element={<ResetPassword />} />
         <Route path="/invite/:token" element={<AcceptInvite />} />
         <Route path="/privacy" element={<Privacy />} />
+        <Route path="/help" element={<HelpCentre />} />
+        <Route path="/help/:slug" element={<HelpArticlePage />} />
+        <Route path="/contact" element={<ContactPage />} />
+        <Route path="/support/view/:reference" element={<PublicTicketView />} />
         <Route path="/mfa/setup" element={<RequireAuth><MfaSetup /></RequireAuth>} />
         <Route path="/payments/return" element={<RequireAuth><PaymentReturn /></RequireAuth>} />
 
@@ -106,6 +127,9 @@ export default function App() {
           <Route path="patients/:id" element={<RequireRole roles={CLINICAL}><PatientRecord /></RequireRole>} />
           <Route path="notifications" element={<NotificationsPage />} />
           <Route path="profile" element={<ProfilePage />} />
+          <Route path="support" element={<SupportHome />} />
+          <Route path="support/new" element={<NewTicket />} />
+          <Route path="support/:id" element={<TicketThread />} />
           <Route path="hospital/encounters" element={<RequireRole roles={HOSPITAL}><HospitalEncounters /></RequireRole>} />
           <Route path="hospital/patients" element={<RequireRole roles={HOSPITAL}><HospitalPatients /></RequireRole>} />
           <Route path="hospital/team" element={<RequireRole roles={['HOSPITAL']}><HospitalTeam /></RequireRole>} />
@@ -114,9 +138,16 @@ export default function App() {
           <Route path="admin/users" element={<RequireRole roles={ADMINS}><AdminUsers /></RequireRole>} />
           <Route path="admin/audit" element={<RequireRole roles={ADMINS}><AdminAudit /></RequireRole>} />
           <Route path="admin/analytics" element={<RequireRole roles={ADMINS}><AdminAnalytics /></RequireRole>} />
+          <Route path="admin/support" element={<RequireRole roles={ADMINS}><SupportQueue /></RequireRole>} />
+          <Route path="admin/support/canned" element={<RequireRole roles={ADMINS}><CannedReplies /></RequireRole>} />
+          <Route path="admin/support/metrics" element={<RequireRole roles={ADMINS}><SupportMetrics /></RequireRole>} />
+          <Route path="admin/support/:id" element={<RequireRole roles={ADMINS}><DeskTicket /></RequireRole>} />
+          <Route path="admin/help" element={<RequireRole roles={ADMINS}><HelpAdmin /></RequireRole>} />
+          <Route path="admin/help/insights" element={<RequireRole roles={ADMINS}><HelpInsights /></RequireRole>} />
+          <Route path="admin/help/:id" element={<RequireRole roles={ADMINS}><HelpArticleEditor /></RequireRole>} />
         </Route>
 
-        <Route path="*" element={<AuthLayout title="Page not found"><Link to="/" className="underline">Go home</Link></AuthLayout>} />
+        <Route path="*" element={<AuthLayout title="Page not found"><Link to="/" className="underline">Go home</Link> · <Link to="/help" className="underline">Help centre</Link></AuthLayout>} />
       </Routes>
       </Suspense>
     </BrowserRouter>
