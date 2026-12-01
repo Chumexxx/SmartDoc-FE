@@ -21,7 +21,7 @@ npm install
 npm run dev          # http://localhost:5173, proxies /api and /realtime to the API on :4000
 ```
 
-For demo accounts, run `npm run db:seed` in SmartDoc-BE. It writes logins and staff authenticator secrets to `SmartDoc-BE/.seed-credentials.json` (git-ignored). Doctors, hospital users and admins must finish two-step verification before they can use the app.
+For demo accounts, run `npm run db:seed` in SmartDoc-BE. It writes every demo login to `SmartDoc-BE/DEMO_ACCOUNTS.md` (git-ignored), with one shared password that changes on each run. Two-step verification is optional and off on demo accounts; turn it on from Profile → Security to try it.
 
 To point at an API elsewhere, set `VITE_API_URL`, for example `VITE_API_URL=https://api.smartdoc.ng`.
 
@@ -43,16 +43,17 @@ To point at an API elsewhere, set `VITE_API_URL`, for example `VITE_API_URL=http
 - An emergency banner (call 112) the moment a red flag appears.
 - Payment, chat, and voice and video calls with the doctor.
 - Appointments, prescriptions (PDF), the medical profile and per-hospital consent.
-- Who-viewed-my-record, and data export and deletion.
+- Who-viewed-my-record, data export, and account deletion (a confirmation window explains exactly what happens first).
 
 **Doctors**
 - Queue and on/off duty.
 - Accept a case and use the case sheet: approve or edit the AI handover note, override triage, prescribe, book follow-ups.
 - **My patients**: each patient's whole history from every hospital, for as long as the API's care window allows. The page shows why the doctor has access and when it ends.
+- **My hospitals** (Profile): a doctor can work with several hospitals on one account, leave any of them, and join another from its invitation.
 
 **Hospitals**
 - Live dashboard, cases by triage level, response-time breaches, consenting patients and the doctor roster.
-- **Managers** also invite doctors and staff, change settings and fees, and read the hospital's audit trail.
+- The hospital's administrators (no separate staff role) invite doctors and co-administrators, verify licences, remove a doctor's access with a reason (their open cases go back to the queue), see former doctors, change settings and fees, read the audit trail, and can close the hospital.
 
 **Admins and the super admin**
 - **Overview**: headline counts plus the needs-attention queue (hospitals and licences to verify, cases past their triage target, failed payments), each with an *on time / due soon / overdue* badge.
@@ -69,28 +70,32 @@ To point at an API elsewhere, set `VITE_API_URL`, for example `VITE_API_URL=http
 - **Verification** of hospitals (with their documents) and MDCN licences.
 - **Users**: search; open an account drawer (devices, recent activity, internal notes, sign out everywhere); suspend, reset MFA, delete. The super admin can also make or remove admins. Every action needs a reason.
 - **Audit trail**: filters, CSV export, and an integrity check of the hash chain.
+- **Support desk**: queue views with counts (mine, unassigned, urgent, overdue, waiting…), filters and bulk actions; each request with replies, saved replies, internal notes, status, priority, assignment and merge; saved-reply management; support performance; the help-centre editor and search insights.
+
+**Everyone**
+- **Two-step verification** (recommended, optional): authenticator app, 10 one-time recovery codes, sign-in with a recovery code, new codes, change authenticator, turn off.
+- **Help & support**: the help centre (search, topics, articles), a contact form for people who aren't signed in, and in-app requests with attachments, replies, reopening and rating.
 
 ## Project layout
 
-| Area | Files |
-|---|---|
-| API client, token refresh, uploads, downloads | `src/api/client.ts` (types in `src/api/schema.d.ts`, generated) |
-| Session: access token in memory, refresh via httpOnly cookie | `src/auth/AuthContext.tsx` |
-| Realtime (Socket.IO) | `src/realtime/RealtimeContext.tsx` |
-| Routes and role guards | `src/App.tsx`, `src/components/AppShell.tsx` |
-| Consultation: chat, media, emergency banner, payment, calls, doctor panel | `src/pages/consultation/` |
-| Patient pages | `src/pages/patient/PatientPages.tsx` |
-| Profile: medical history, consent, export and delete, security | `src/pages/profile/ProfilePage.tsx` |
-| Doctor queue, my patients, patient record | `src/pages/clinical/` |
-| Hospital console | `src/pages/hospital/HospitalPages.tsx` |
-| Admin: overview and attention queue, verification, users, audit | `src/pages/admin/AdminPages.tsx` |
-| Admin analytics: toolbar, KPI tiles, SVG charts | `src/pages/admin/Analytics.tsx` |
-| Audit viewer, shared by admin and hospital | `src/components/AuditViewer.tsx` |
-| Calls (LiveKit, loaded on demand) | `src/components/CallLayer.tsx`, `src/components/CallRoom.tsx` |
-| Design system: buttons, cards, pills, modals | `src/ui/` |
-| Translations (en, pcm, yo, ha, ig) | `src/i18n/` |
+Pages never call the API directly. Data flows through three layers:
 
-Role areas are code-split, so patients on slow networks don't download clinician or admin code.
+```
+pages / components  →  hooks/ (React Query)  →  services/ (one per API area)  →  api/http.ts
+```
+
+| Folder | What lives there |
+|---|---|
+| `src/api/` | `http.ts`: the typed client, token refresh, uploads, downloads. `errors.ts`: `ApiError`. `schema.d.ts`: generated from the API's OpenAPI document |
+| `src/types/` | Shared API types (`Me`, `EncounterDetail`, …) read from the generated schema |
+| `src/services/` | Every endpoint call, grouped by area: auth, me, care, hospitals, admin, support, files |
+| `src/hooks/` | Queries and mutations with cache keys (`keys.ts`) and invalidation (`mutation.ts`) |
+| `src/pages/` | Screens by area: auth, patient, consultation, clinical, hospital, admin (incl. analytics and the support desk), profile, support, help |
+| `src/components/` | Shared pieces: app shell and navigation, audit viewer, calls, Markdown, two-step forms and recovery codes |
+| `src/auth/`, `src/realtime/` | Session (access token in memory, refresh via httpOnly cookie); Socket.IO |
+| `src/ui/`, `src/i18n/` | Design system; translations (en, pcm, yo, ha, ig) |
+
+Routes and role guards are in `src/App.tsx`. Role areas are code-split, so patients on slow networks don't download clinician or admin code.
 
 ## Keeping the client in sync with the API
 
