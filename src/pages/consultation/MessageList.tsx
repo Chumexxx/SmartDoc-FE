@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { filesService } from '../../services/files.service';
 import { type Message } from '../../types/api';
+import { HiOutlineSpeakerWave, HiOutlineStop } from 'react-icons/hi2';
 import { cx } from '../../ui';
 
 function Attachment({ m }: { m: Message }) {
@@ -18,7 +19,14 @@ function Attachment({ m }: { m: Message }) {
   return <a href={url} target="_blank" rel="noreferrer"><img src={url} alt={t('chat.photo')} className="max-h-64 rounded-md" /></a>;
 }
 
-export function MessageList({ messages, meId, typing, aiThinking, pending }: { messages: Message[]; meId: string; typing: boolean; aiThinking: boolean; pending: { key: string; text: string }[] }) {
+interface ListenProps {
+  /** Shown to patients: read an assistant or doctor reply aloud. */
+  onListen?: (m: Message) => void;
+  onStop?: () => void;
+  speakingId?: string | null;
+}
+
+export function MessageList({ messages, meId, typing, aiThinking, pending, onListen, onStop, speakingId }: { messages: Message[]; meId: string; typing: boolean; aiThinking: boolean; pending: { key: string; text: string }[] } & ListenProps) {
   const { t } = useTranslation();
   const end = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -29,7 +37,12 @@ export function MessageList({ messages, meId, typing, aiThinking, pending }: { m
     <div className="flex flex-col gap-3 px-4 py-4 sm:px-6" aria-live="polite">
       {messages.map((m) => {
         if (m.senderType === 'SYSTEM') {
-          return <p key={m.id} className="mx-auto max-w-md rounded-md bg-surface px-3 py-2 text-center text-xs text-muted">{m.text}</p>;
+          return (
+            <div key={m.id} className="mx-auto flex max-w-md flex-col items-center gap-2 rounded-md bg-surface px-3 py-2 text-center text-xs text-muted">
+              <p>{m.text}</p>
+              {m.attachment && <Attachment m={m} />}
+            </div>
+          );
         }
         const mine = m.senderId === meId;
         return (
@@ -40,6 +53,16 @@ export function MessageList({ messages, meId, typing, aiThinking, pending }: { m
               <Attachment m={m} />
               {m.transcript && <p className="mt-1 text-xs italic opacity-80">“{m.transcript}”</p>}
             </div>
+            {!mine && onListen && m.text && (m.senderType === 'AI' || m.senderType === 'DOCTOR') && (
+              <button
+                type="button"
+                onClick={() => (speakingId === m.id ? onStop?.() : onListen(m))}
+                className="mt-1 inline-flex items-center gap-1 rounded-full px-2 py-1 text-xs text-muted hover:bg-surface hover:text-ink"
+              >
+                {speakingId === m.id ? <HiOutlineStop aria-hidden /> : <HiOutlineSpeakerWave aria-hidden />}
+                {speakingId === m.id ? t('chat.stopListening') : t('chat.listen')}
+              </button>
+            )}
             <span className="mt-0.5 text-[10px] text-muted">{new Date(m.createdAt).toLocaleTimeString('en-NG', { hour: '2-digit', minute: '2-digit' })}{mine && m.readAt ? ' · Read' : ''}</span>
           </div>
         );

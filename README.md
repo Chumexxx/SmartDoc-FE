@@ -109,6 +109,15 @@ npm run api:types
 npm run typecheck
 ```
 
+## Error reporting
+
+Set `VITE_SENTRY_DSN` when building for staging or production, and the web app reports to Sentry (see `.env.example` for the related settings). Development builds report nothing.
+
+- A crash anywhere in the page shows a friendly recovery screen with a reference id, reloads cleanly, and points to the 112 emergency number.
+- Client-side bugs in data loading are reported. Server errors are not, because the API reports its own.
+- When the API answers with a 500, the error message shows the server's request id ("Reference: ..."), so support can find the exact log line and Sentry event.
+- Privacy: no session replay, request bodies, console output, cookies, or URL query strings and hashes (invite and reset links carry tokens). Users are identified by id and role only.
+
 ## Security notes
 
 - The access token is never written to `localStorage` or `sessionStorage`. The refresh token is an httpOnly, SameSite=strict cookie scoped to `/api/v1/auth`. In production, serve the web app and the API from the same site (for example `app.` and `api.` on one domain) so the cookie is sent.

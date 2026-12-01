@@ -38,7 +38,7 @@ export function HospitalDashboard() {
   if (!hospitalId) return <Page><Empty>You are not a member of a hospital.</Empty></Page>;
   return (
     <Page wide>
-      <PageHeader title={membership?.hospitalName ?? 'Hospital'} subtitle={membership?.hospitalVerified ? 'Live overview' : 'Your hospital is awaiting verification by SmartDoc. You can invite your doctors in the meantime.'} />
+      <PageHeader title={membership?.hospitalName ?? 'Hospital'} subtitle={membership?.hospitalVerified ? 'Live overview' : 'Your hospital is awaiting verification by SmartDoc (usually within 48 hours). You can invite doctors once it is verified.'} />
       {q.isLoading ? <PageLoader /> : q.error ? <ErrorNote error={q.error} /> : q.data && (
         <>
           <div className="mb-6 grid grid-cols-2 gap-3 md:grid-cols-4">
@@ -128,8 +128,20 @@ export function HospitalPatients() {
 type Member = NonNullable<ReturnType<typeof useMembers>['data']>[number];
 const ENDED_BY: Record<string, string> = { HOSPITAL: 'Access removed by the hospital', DOCTOR: 'Resigned', ADMIN: 'Removed by SmartDoc' };
 
+/** Shown instead of the invite forms until SmartDoc has verified the hospital. */
+function AwaitingVerification() {
+  return (
+    <Card className="bg-orange-50">
+      <h2 className="mb-1 font-semibold">Invitations open once you're verified</h2>
+      <p className="text-sm">SmartDoc checks every hospital against the national facility registry and its documents before its doctors can see patients. Upload your registration documents under Hospital settings; we usually review within 48 hours and email you the outcome.</p>
+    </Card>
+  );
+}
+
 export function HospitalTeam() {
   const hospitalId = useHospitalId();
+  const me = useMe();
+  const verified = !!me.memberships.find((m) => m.hospitalId === hospitalId)?.hospitalVerified;
   const [tab, setTab] = useState<'doctors' | 'former' | 'admins' | 'invites' | 'settings'>('doctors');
   const members = useMembers(hospitalId);
   const invites = useInvites(hospitalId);
@@ -214,7 +226,7 @@ export function HospitalTeam() {
           )}
           {tab === 'invites' && (
             <div className="grid gap-6 lg:grid-cols-2">
-              <div className="space-y-6"><InviteForm hospitalId={hospitalId} /><RosterImport hospitalId={hospitalId} /></div>
+              <div className="space-y-6">{verified ? <><InviteForm hospitalId={hospitalId} /><RosterImport hospitalId={hospitalId} /></> : <AwaitingVerification />}</div>
               <Card>
                 <h2 className="mb-3 font-semibold">Sent invitations</h2>
                 {!invites.data?.length ? <p className="text-sm text-muted">None yet.</p> : (

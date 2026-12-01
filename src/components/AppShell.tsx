@@ -85,7 +85,7 @@ export function AppShell() {
         <div className="space-y-3 px-3">
           {!isAdmin && <NavLink to="/app/support" className="flex items-center gap-2 text-sm"><LuLifeBuoy /> Help & support</NavLink>}
           <NavLink to="/app/notifications" className="flex items-center gap-2 text-sm"><LuBell /> {t('nav.notifications')}{!!unread.data && <span className="rounded-full bg-black px-1.5 text-xs text-white">{unread.data}</span>}</NavLink>
-          <LanguagePicker />
+          {me.role === 'PATIENT' && <LanguagePicker />}
           <p className="truncate text-xs text-muted">{me.firstName} {me.lastName}</p>
         </div>
       </aside>

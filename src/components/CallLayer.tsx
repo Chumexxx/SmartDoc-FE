@@ -7,6 +7,7 @@ import { type CallCredentials } from '../types/api';
 import { clinicalService } from '../services/care.service';
 import { useSocket } from '../realtime/RealtimeContext';
 import { Button } from '../ui';
+import { RecordingControls } from './RecordingControls';
 
 interface Ringing { callId: string; encounterId: string; type: 'AUDIO' | 'VIDEO'; from: { name: string } }
 
@@ -64,7 +65,8 @@ export function CallLayer() {
         <Suspense fallback={<p className="m-auto text-white">{t('call.connecting')}</p>}>
           <CallRoom call={active} onDisconnected={() => void end(active.callId)} />
         </Suspense>
-        <div className="pb-safe flex justify-center bg-black p-4">
+        <div className="pb-safe flex flex-col items-center gap-3 bg-black p-4 sm:flex-row sm:justify-center">
+          <RecordingControls call={active} />
           <Button variant="danger" onClick={() => void end(active.callId)}><LuPhoneOff /> {t('call.end')}</Button>
         </div>
       </div>
