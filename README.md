@@ -114,3 +114,17 @@ npm run typecheck
 
 - Have native speakers review the Pidgin, Yorùbá, Hausa and Igbo strings in `src/i18n/nigerian.ts`; they are machine-drafted. Clinician and admin screens are English-only by design.
 - Replace the summary privacy notice at `/privacy` with the full notice from your data protection officer.
+
+## Contributors
+- [@collaborator1](ulokoblessing32@gmail.com)
+- [@collaborator2](adamsabubakrsiddique@gmail.com)
+- [@collaborator3](fawwazmakinde47@gmail.com)
+- [@collaborator4](obasyemeka@gmail.com)
+
+## License
+This project is licensed under the MIT License. See LICENSE for details.
+Contact
+For questions or support, contact:
+Maintainer: Chukwuemeka Obasi (obasyemeka@gmail.com)
+
+GitHub Issues: Open an issue
