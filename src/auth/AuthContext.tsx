@@ -4,6 +4,7 @@ import { onSessionChange, refreshSession, setAccessToken, type SessionPayload } 
 import { type Me } from '../types/api';
 import { meService } from '../services/me.service';
 import { authService } from '../services/auth.service';
+import { setMonitoringUser } from '../monitoring/sentry';
 import { setLanguage } from '../i18n';
 
 interface AuthState {
@@ -27,6 +28,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const applySession = useCallback((s: SessionPayload) => {
     setAccessToken(s.accessToken);
     setUser(s.user);
+    setMonitoringUser({ id: s.user.id, role: s.user.role });
     setMfaSetupRequired(s.mfaSetupRequired);
     // Translations are for patients. Clinicians, hospitals and admins always use English (patients' messages and
     // the AI conversation stay in the patient's language).
@@ -43,6 +45,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (s) applySession(s);
       else {
         setUser(null);
+        setMonitoringUser(null);
         qc.clear();
       }
     });
@@ -63,6 +66,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     await authService.logout().catch(() => undefined);
     setAccessToken(null);
     setUser(null);
+    setMonitoringUser(null);
     qc.clear();
   }, [qc]);
 

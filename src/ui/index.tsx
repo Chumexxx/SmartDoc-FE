@@ -1,6 +1,7 @@
 import { forwardRef, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TriageLevel } from '../types/api';
+import { ApiError } from '../api/errors';
 
 export const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(' ');
 
@@ -67,6 +68,7 @@ export function ErrorNote({ error, onRetry }: { error: unknown; onRetry?: () => 
   return (
     <div className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700" role="alert">
       {error instanceof Error ? error.message : 'Something went wrong.'}
+      {error instanceof ApiError && error.status >= 500 && error.requestId && <span className="mt-1 block font-mono text-xs text-red-500">Reference: {error.requestId}</span>}
       {onRetry && <button className="ml-2 underline" onClick={onRetry}>Try again</button>}
     </div>
   );
