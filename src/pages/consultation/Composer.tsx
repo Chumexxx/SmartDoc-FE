@@ -5,6 +5,7 @@ import { FaMicrophone, FaStop } from 'react-icons/fa';
 import { MdAttachFile } from 'react-icons/md';
 import { IoSend } from 'react-icons/io5';
 import { cx } from '../../ui';
+import { RECORDING_TYPES } from './speech';
 
 interface Props {
   disabled?: boolean;
@@ -37,7 +38,7 @@ export function Composer({ disabled, onText, onVoice, onMedia, onTyping, placeho
   async function startRecording() {
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const mime = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/ogg'].find((m) => MediaRecorder.isTypeSupported(m));
+      const mime = RECORDING_TYPES.find((m) => MediaRecorder.isTypeSupported(m));
       const rec = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
       chunks.current = [];
       rec.ondataavailable = (e) => e.data.size && chunks.current.push(e.data);
