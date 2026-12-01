@@ -84,7 +84,7 @@ export function PrivacyPage() {
       <ul>
         <li><strong>Account details:</strong> your name, email, phone number, password (stored only as a secure hash) and preferred language.</li>
         <li><strong>Health information:</strong> what you tell the assistant and your doctors, including messages, voice notes and their transcripts, photos and videos; your medical profile (allergies, medicines, conditions, blood group, genotype); triage results, clinical summaries and prescriptions.</li>
-        <li><strong>Consultation records:</strong> appointments, call times and lengths (calls themselves are not recorded), and payments (we never see your full card details; Paystack processes them).</li>
+        <li><strong>Consultation records:</strong> appointments, call times and lengths, call recordings (only when both you and your doctor agree during the call; either of you can stop it), and payments (we never see your full card details; Paystack processes them).</li>
         <li><strong>Technical information:</strong> device type, app version, IP address and security logs, used to keep your account safe.</li>
         <li><strong>Hospital and doctor information:</strong> facility registration details, professional licence numbers and verification documents.</li>
       </ul>
@@ -98,6 +98,7 @@ export function PrivacyPage() {
 
       <H2 id="sharing">Who we share it with</H2>
       <ul>
+        <li><strong>Call recordings</strong> are kept in your consultation like your other records, so they can be played by you and the people caring for you.</li>
         <li><strong>Doctors caring for you,</strong> during your consultation and for a limited time afterwards so they can follow up.</li>
         <li><strong>Hospitals you choose.</strong> A hospital sees your records only if you consent, and you can withdraw that consent at any time in your profile.</li>
         <li><strong>Service providers</strong> who process data for us under contract: AI (Anthropic), speech (Spitch), voice and video calls (LiveKit), payments (Paystack), email and SMS delivery, push notifications, error monitoring (with health data removed), and secure hosting and storage.</li>

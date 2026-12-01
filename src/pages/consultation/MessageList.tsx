@@ -37,7 +37,12 @@ export function MessageList({ messages, meId, typing, aiThinking, pending, onLis
     <div className="flex flex-col gap-3 px-4 py-4 sm:px-6" aria-live="polite">
       {messages.map((m) => {
         if (m.senderType === 'SYSTEM') {
-          return <p key={m.id} className="mx-auto max-w-md rounded-md bg-surface px-3 py-2 text-center text-xs text-muted">{m.text}</p>;
+          return (
+            <div key={m.id} className="mx-auto flex max-w-md flex-col items-center gap-2 rounded-md bg-surface px-3 py-2 text-center text-xs text-muted">
+              <p>{m.text}</p>
+              {m.attachment && <Attachment m={m} />}
+            </div>
+          );
         }
         const mine = m.senderId === meId;
         return (
