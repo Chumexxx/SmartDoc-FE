@@ -1,8 +1,8 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { Link, NavLink, useNavigate, useParams, useSearchParams } from 'react-router';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { toast } from 'react-toastify';
 import { LuSearch, LuThumbsUp, LuThumbsDown, LuPhone, LuMail, LuMessageCircle, LuClock, LuChevronRight } from 'react-icons/lu';
-import logo from '../../assets/logo.png';
+import { SiteLayout } from '../../components/site/SiteLayout';
 import { useAuth } from '../../auth/AuthContext';
 import { Markdown } from '../../components/Markdown';
 import { useContactForm, useHelpArticle, useHelpFeedback, useHelpHome, useHelpSearch, usePublicReply, usePublicTicket, useSupportInfo, type Audience } from '../../hooks/support';
@@ -10,23 +10,12 @@ import { supportService } from '../../services/support.service';
 import { Button, Card, Empty, ErrorNote, Field, Input, PageLoader, Select, Textarea, cx, fmtDateTime } from '../../ui';
 import { EmergencyNotice, TicketConversation, TicketStatusPill, useDebounced } from '../support/shared';
 
-/** Help centre and contact pages work signed in or out. */
+/** Help centre and contact pages work signed in or out, inside the website's header and footer. */
 export function PublicLayout({ children, wide }: { children: ReactNode; wide?: boolean }) {
-  const { user } = useAuth();
   return (
-    <div className="min-h-full bg-white">
-      <header className="border-b border-line">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3 sm:px-6">
-          <Link to={user ? '/app' : '/'} className="flex items-center gap-2"><img src={logo} alt="" className="h-6" /><span className="text-lg font-extrabold">SmartDoc</span></Link>
-          <nav className="flex items-center gap-4 text-sm">
-            <NavLink to="/help" className={({ isActive }) => cx(isActive && 'font-semibold')}>Help centre</NavLink>
-            <NavLink to={user ? '/app/support' : '/contact'} className={({ isActive }) => cx(isActive && 'font-semibold')}>Contact us</NavLink>
-            {user ? <Link to="/app" className="rounded-md bg-black px-3 py-1.5 text-white">Open SmartDoc</Link> : <Link to="/login" className="rounded-md bg-black px-3 py-1.5 text-white">Sign in</Link>}
-          </nav>
-        </div>
-      </header>
-      <main className={cx('mx-auto w-full px-4 py-8 sm:px-6', wide ? 'max-w-6xl' : 'max-w-3xl')}>{children}</main>
-    </div>
+    <SiteLayout>
+      <div className={cx('mx-auto w-full px-4 py-10 sm:px-6', wide ? 'max-w-6xl' : 'max-w-3xl')}>{children}</div>
+    </SiteLayout>
   );
 }
 

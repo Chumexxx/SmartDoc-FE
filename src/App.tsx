@@ -4,6 +4,10 @@ import { useAuth, useMe } from './auth/AuthContext';
 import { AppShell } from './components/AppShell';
 import { PageLoader } from './ui';
 import Landing from './pages/Landing';
+const site = () => import('./pages/site/SitePages');
+const AboutPage = lazy(() => site().then((m) => ({ default: m.AboutPage })));
+const PrivacyPage = lazy(() => site().then((m) => ({ default: m.PrivacyPage })));
+const TermsPage = lazy(() => site().then((m) => ({ default: m.TermsPage })));
 import { AcceptInvite, ForgotPassword, Login, MfaSetup, PaymentReturn, RegisterHospital, RegisterPatient, ResetPassword, VerifyEmail } from './pages/auth/AuthPages';
 import { AuthLayout } from './pages/auth/AuthLayout';
 import Consultation from './pages/consultation/Consultation';
@@ -83,19 +87,6 @@ function Home() {
 const HOSPITAL: Role[] = ['HOSPITAL'];
 const CLINICAL: Role[] = ['DOCTOR', 'HOSPITAL'];
 
-function Privacy() {
-  return (
-    <AuthLayout title="Privacy notice" subtitle="Summary — the full notice is provided by the SmartDoc data protection officer.">
-      <div className="space-y-3 text-sm">
-        <p>SmartDoc processes your health information to provide triage and connect you with doctors, under the Nigeria Data Protection Act 2023, with your explicit consent.</p>
-        <p>Your messages, voice notes and records are encrypted. Hospitals see your records only if you allow it, and you can withdraw that access at any time. Every access is logged, and you can see who viewed your records.</p>
-        <p>You can download a copy of your data or delete your account from your profile. Some clinical records may be kept for the period the law requires.</p>
-        <p>SmartDoc’s assistant is not a doctor and does not diagnose. In an emergency, call 112.</p>
-      </div>
-    </AuthLayout>
-  );
-}
-
 export default function App() {
   return (
     <BrowserRouter>
@@ -109,7 +100,9 @@ export default function App() {
         <Route path="/forgot-password" element={<ForgotPassword />} />
         <Route path="/reset-password" element={<ResetPassword />} />
         <Route path="/invite/:token" element={<AcceptInvite />} />
-        <Route path="/privacy" element={<Privacy />} />
+        <Route path="/about" element={<AboutPage />} />
+        <Route path="/privacy" element={<PrivacyPage />} />
+        <Route path="/terms" element={<TermsPage />} />
         <Route path="/help" element={<HelpCentre />} />
         <Route path="/help/:slug" element={<HelpArticlePage />} />
         <Route path="/contact" element={<ContactPage />} />
