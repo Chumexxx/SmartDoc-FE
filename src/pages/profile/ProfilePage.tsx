@@ -14,6 +14,8 @@ import {
 } from '../../hooks/account';
 import { useMyHospitals, useResignHospital, useSetDuty } from '../../hooks/care';
 import { Page } from '../../components/AppShell';
+import { GOOGLE_CLIENT_ID, GoogleButton, useSignInOptions } from '../auth/AltSignIn';
+import { authService } from '../../services/auth.service';
 import { AuthenticatorEnrol, RecoveryCodes } from '../../components/RecoveryCodes';
 import { ReauthFields, reauthReady, useReauth } from '../../components/SecondFactor';
 import { Button, Card, ErrorNote, Field, Input, Modal, PageHeader, PageLoader, Pill, Select, Tabs, Textarea, fmtDateTime } from '../../ui';
@@ -33,7 +35,7 @@ export default function ProfilePage() {
   ];
   return (
     <Page>
-      <PageHeader title={t('nav.profile')} subtitle={me.email} />
+      <PageHeader title={t('nav.profile')} subtitle={me.email ?? me.phone ?? undefined} />
       <Tabs value={tab} onChange={setTab} items={tabs} />
       {tab === 'account' && <Account />}
       {tab === 'medical' && <Medical />}
@@ -46,6 +48,32 @@ export default function ProfilePage() {
 
 // ─── Account ───────────────────────────────────────────────────────────────
 
+/** Patients who joined on WhatsApp or by phone can connect Google (which also gives the account an email). */
+function SignInMethods() {
+  const me = useMe();
+  const { reloadUser } = useAuth();
+  const options = useSignInOptions();
+  if (!options.data?.google || !GOOGLE_CLIENT_ID) return null;
+  return (
+    <Card className="md:col-span-2">
+      <h2 className="font-semibold">Ways to sign in</h2>
+      <p className="mt-1 text-sm text-muted">
+        {me.email ? `Email: ${me.email}` : 'No email on your account yet.'} {me.phone ? `Phone: ${me.phone} (sign in with a code).` : ''} Connect Google to sign in with one tap{me.email ? '' : ' and add your Google email'}.
+      </p>
+      <div className="mt-3 max-w-xs">
+        <GoogleButton
+          onToken={(idToken) =>
+            void authService
+              .linkSocial('google', idToken)
+              .then(async () => { await reloadUser(); toast.success('Google connected'); })
+              .catch((e: unknown) => toast.error(e instanceof Error ? e.message : 'Could not connect Google'))
+          }
+        />
+      </div>
+    </Card>
+  );
+}
+
 function Account() {
   const me = useMe();
   const { reloadUser, signOut } = useAuth();
@@ -57,6 +85,7 @@ function Account() {
   });
   return (
     <div className="grid gap-6 md:grid-cols-2">
+      {me.role === 'PATIENT' && <SignInMethods />}
       <Card>
         <Field label={t('common.firstName')}><Input value={f.firstName} onChange={(e) => setF({ ...f, firstName: e.target.value })} /></Field>
         <Field label={t('common.lastName')}><Input value={f.lastName} onChange={(e) => setF({ ...f, lastName: e.target.value })} /></Field>

@@ -20,7 +20,8 @@ function navFor(me: Me, t: (k: string) => string): NavItem[] {
         { to: '/app', label: t('nav.home'), icon: <LuHouse />, end: true },
         { to: '/app/consultations', label: t('nav.consultations'), icon: <HiSparkles /> },
         { to: '/app/appointments', label: t('nav.appointments'), icon: <LuCalendar /> },
-        { to: '/app/prescriptions', label: t('nav.prescriptions'), icon: <LuPill /> },
+        { to: '/app/medicines', label: 'Medicines', icon: <LuPill /> },
+        { to: '/app/prescriptions', label: t('nav.prescriptions'), icon: <LuScrollText /> },
         { to: '/app/profile', label: t('nav.profile'), icon: <LuUser /> },
       ];
     case 'DOCTOR':

@@ -10,6 +10,7 @@ export const useAttention = () => useQuery({ queryKey: keys.admin.attention, que
 
 export const useAdminUsers = (query: Query<'/api/v1/admin/users', 'get'>) => useQuery({ queryKey: keys.admin.users(query), queryFn: () => adminService.users(query) });
 export const useAdminUser = (id: string) => useQuery({ queryKey: keys.admin.user(id), queryFn: () => adminService.user(id) });
+export const useUserOverview = (id: string) => useQuery({ queryKey: [...keys.admin.user(id), 'overview'], queryFn: () => adminService.userOverview(id) });
 export const useAddUserNote = (id: string, opts?: MutationOpts<unknown, string>) => useAction((body) => adminService.addNote(id, body), () => [keys.admin.user(id)], opts);
 export const useSignOutUser = (id: string, opts?: MutationOpts<Awaited<ReturnType<typeof adminService.signOut>>, string>) => useAction((reason) => adminService.signOut(id, reason), () => [keys.admin.user(id)], opts);
 

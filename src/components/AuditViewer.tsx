@@ -1,3 +1,4 @@
+import { Link } from 'react-router';
 import { Fragment, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { toast } from 'react-toastify';
@@ -32,7 +33,7 @@ const ROLE: Record<string, string> = { PATIENT: 'Patient', DOCTOR: 'Doctor', HOS
 const toIso = (d: string, end = false) => (d ? new Date(`${d}T${end ? '23:59:59' : '00:00:00'}`).toISOString() : undefined);
 
 /** Shared viewer for the platform and hospital audit logs. `load` hits the right endpoint. */
-export function AuditViewer({ scope, load, showIntegrity, exportPath }: { scope: string; load: (q: AuditQuery) => Promise<AuditPage>; showIntegrity?: boolean; exportPath?: string }) {
+export function AuditViewer({ scope, load, showIntegrity, exportPath, personLink }: { scope: string; load: (q: AuditQuery) => Promise<AuditPage>; showIntegrity?: boolean; exportPath?: string; /** Admins: names open that person's User 360. */ personLink?: (id: string) => string }) {
   const [f, setF] = useState({ actor: '', patient: '', action: '', from: '', to: '', clinicalOnly: false });
   const [page, setPage] = useState(1);
   const [open, setOpen] = useState<string | null>(null);
@@ -88,9 +89,9 @@ export function AuditViewer({ scope, load, showIntegrity, exportPath }: { scope:
                     <tr className="cursor-pointer hover:bg-neutral-100" onClick={() => setOpen(open === r.id ? null : r.id)}>
                       <td className="p-3 text-muted">{open === r.id ? <LuChevronDown /> : <LuChevronRight />}</td>
                       <td className="p-3 whitespace-nowrap text-muted">{fmtDateTime(r.at)}</td>
-                      <td className="p-3">{r.actor ? <><p className="font-medium">{r.actor.name}</p><p className="text-xs text-muted">{ROLE[r.actor.role] ?? r.actor.role}</p></> : <span className="text-muted">System</span>}</td>
+                      <td className="p-3">{r.actor ? <><p className="font-medium">{personLink ? <Link to={personLink(r.actor.id)} onClick={(e) => e.stopPropagation()} className="hover:underline">{r.actor.name}</Link> : r.actor.name}</p><p className="text-xs text-muted">{ROLE[r.actor.role] ?? r.actor.role}</p></> : <span className="text-muted">System</span>}</td>
                       <td className="p-3"><p>{r.description} {r.clinical && <Pill tone="orange">health data</Pill>}</p><p className="font-mono text-xs text-muted">{r.action}</p></td>
-                      <td className="p-3">{r.patient ? r.patient.name : <span className="text-muted">—</span>}</td>
+                      <td className="p-3">{r.patient ? (personLink ? <Link to={personLink(r.patient.id)} onClick={(e) => e.stopPropagation()} className="hover:underline">{r.patient.name}</Link> : r.patient.name) : <span className="text-muted">—</span>}</td>
                       <td className="p-3 font-mono text-xs text-muted">{r.ip ?? '—'}</td>
                     </tr>
                     {open === r.id && (

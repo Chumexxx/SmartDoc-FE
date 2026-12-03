@@ -13,6 +13,7 @@ import { usePayment } from '../../hooks/care';
 import { AuthenticatorEnrol, RecoveryCodes } from '../../components/RecoveryCodes';
 import { Button, Field, Input, PageLoader, ErrorNote } from '../../ui';
 import { AuthLayout } from './AuthLayout';
+import { SignInAlternatives } from './AltSignIn';
 import i18n from '../../i18n';
 
 function PasswordInput(props: { id: string; value: string; onChange: (v: string) => void; autoComplete: string; invalid?: boolean }) {
@@ -38,7 +39,8 @@ export function Login() {
   const location = useLocation();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [mfaToken, setMfaToken] = useState<string | null>(null);
+  // Another sign-in method (phone, Google, a WhatsApp link) may hand over to the second step here.
+  const [mfaToken, setMfaToken] = useState<string | null>(() => (location.state as { mfaToken?: string } | null)?.mfaToken ?? null);
   const [useRecovery, setUseRecovery] = useState(false);
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
@@ -114,6 +116,7 @@ export function Login() {
         <Link to="/forgot-password" className="mb-6 self-end text-sm underline">{t('auth.forgot')}</Link>
         <Button type="submit" loading={busy} className="mt-auto w-full sm:mt-0">{busy ? t('auth.loggingIn') : t('auth.login')}</Button>
       </form>
+      <SignInAlternatives next={next} />
     </AuthLayout>
   );
 }
@@ -162,6 +165,7 @@ export function RegisterPatient() {
         {errors.acceptDataProcessing && <p className="mb-3 text-xs text-red-600">{errors.acceptDataProcessing}</p>}
         <Button type="submit" loading={busy} className="mt-auto w-full sm:mt-0">{t('landing.createAccount')}</Button>
       </form>
+      <SignInAlternatives />
     </AuthLayout>
   );
 }
@@ -414,7 +418,7 @@ export function AcceptInvite() {
 
   // Already on SmartDoc (e.g. a doctor who works with another hospital): one account, joined to this hospital too.
   if (inv.accountExists) {
-    const signedInAsInvitee = user?.email.toLowerCase() === inv.email.toLowerCase();
+    const signedInAsInvitee = user?.email?.toLowerCase() === inv.email.toLowerCase();
     return (
       <AuthLayout title={`Join ${inv.hospitalName}`} subtitle={`${inv.hospitalName} invited ${inv.email} to join as ${as}. You already have a SmartDoc account, so you keep it and add this hospital.`}>
         {errors.general && <div className="mb-4"><ErrorNote error={new Error(errors.general)} /></div>}

@@ -12,6 +12,8 @@ export const adminService = {
 
   users: async (query: Query<'/api/v1/admin/users', 'get'>) => unwrap(await api.GET('/api/v1/admin/users', { params: { query } })),
   user: async (userId: string) => unwrap(await api.GET('/api/v1/admin/users/{id}', id(userId))),
+  /** User 360: everything about an account in one place (no clinical content). */
+  userOverview: async (id: string) => unwrap(await api.GET('/api/v1/admin/users/{id}/overview', { params: { path: { id } } })),
   setStatus: async (userId: string, status: 'ACTIVE' | 'SUSPENDED', reason: string) => unwrap(await api.POST('/api/v1/admin/users/{id}/status', { ...id(userId), body: { status, reason } })),
   resetMfa: async (userId: string, reason: string) => unwrap(await api.POST('/api/v1/admin/users/{id}/reset-mfa', { ...id(userId), body: { reason } })),
   deleteUser: async (userId: string, reason: string, closeHospitals = false) => unwrap(await api.POST('/api/v1/admin/users/{id}/delete', { ...id(userId), body: { reason, closeHospitals } })),
