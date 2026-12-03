@@ -19,6 +19,15 @@ export const authService = {
   resetPassword: async (body: Body<'/api/v1/auth/password/reset', 'post'>) => unwrap(await api.POST('/api/v1/auth/password/reset', { body })),
   changePassword: async (currentPassword: string, newPassword: string) => unwrap(await api.POST('/api/v1/auth/password/change', { body: { currentPassword, newPassword } })),
 
+  // Patients: other ways to sign in
+  options: async () => unwrap(await api.GET('/api/v1/auth/options')),
+  phoneStart: async (phone: string) => unwrap(await api.POST('/api/v1/auth/phone/start', { body: { phone } })),
+  phoneVerify: async (phone: string, code: string) => unwrap(await api.POST('/api/v1/auth/phone/verify', { body: { phone, code } })),
+  /** One-time link sent on WhatsApp. */
+  magicLink: async (token: string) => unwrap(await api.POST('/api/v1/auth/magic-link', { body: { token } })),
+  social: async (provider: 'google' | 'apple', body: Body<'/api/v1/auth/oauth/{provider}', 'post'>) => unwrap(await api.POST('/api/v1/auth/oauth/{provider}', { params: { path: { provider } }, body })),
+  linkSocial: async (provider: 'google' | 'apple', idToken: string) => unwrap(await api.POST('/api/v1/auth/link/{provider}', { params: { path: { provider } }, body: { idToken } })),
+
   /** The national health facility registry: hospitals register as one of these facilities. */
   searchFacilities: async (q: string, state?: string) => unwrap(await api.GET('/api/v1/facilities', { params: { query: { q, state, limit: 10 } } })),
 

@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link } from 'react-router';
 import { toast } from 'react-toastify';
 import { clinicalService } from '../../services/care.service';
-import { useEncounterPrescriptions, useIssuePrescription, useOverrideTriage, useRegenerateSummary, useSummary } from '../../hooks/care';
+import { useCancelFollowUp, useEncounterFollowUps, useEncounterPrescriptions, useIssuePrescription, useOverrideTriage, useRegenerateSummary, useScheduleFollowUp, useSummary } from '../../hooks/care';
 import { type EncounterDetail, type TriageLevel } from '../../types/api';
 import { Button, Field, Input, Select, Textarea, TriagePill, Modal, Spinner, fmtDateTime } from '../../ui';
 
@@ -63,6 +63,8 @@ export function DoctorPanel({ encounter }: { encounter: EncounterDetail }) {
         )) : <p className="text-muted">None yet.</p>}
       </section>
 
+      {(encounter.status === 'WITH_DOCTOR' || encounter.status === 'CLOSED') && <FollowUps encounterId={id} />}
+
       {assigned && <Link to={`/app/patients/${encounter.patient.id}`} className="block text-sm underline">Open full patient record →</Link>}
 
       <TriageModal open={triageOpen} onClose={() => setTriageOpen(false)} encounterId={id} />
@@ -84,7 +86,38 @@ function TriageModal({ open, onClose, encounterId }: { open: boolean; onClose: (
   );
 }
 
-const emptyItem = { drugName: '', strength: '', dose: '', frequency: '', durationDays: '', instructions: '' };
+const STATUS_LABEL: Record<string, string> = { SCHEDULED: 'Scheduled', SENT: 'Waiting for answer', BETTER: 'Feels better', SAME: 'Feels the same', WORSE: 'Feels worse', CANCELLED: 'Cancelled' };
+
+/** Check-ins: on the chosen day the patient is asked how they feel (in the app and on WhatsApp). */
+function FollowUps({ encounterId }: { encounterId: string }) {
+  const list = useEncounterFollowUps(encounterId);
+  const [days, setDays] = useState('3');
+  const [note, setNote] = useState('');
+  const schedule = useScheduleFollowUp(encounterId, { onSuccess: () => { toast.success('Check-in scheduled'); setNote(''); }, onError: (e) => toast.error(e.message) });
+  const cancel = useCancelFollowUp(encounterId, { onError: (e) => toast.error(e.message) });
+  return (
+    <section>
+      <h2 className="mb-2 font-semibold">Follow-up check-in</h2>
+      <ul className="mb-2 space-y-1">
+        {list.data?.map((f) => (
+          <li key={f.id} className="flex items-center justify-between rounded-md bg-surface p-2 text-xs">
+            <span><b className={f.status === 'WORSE' ? 'text-red-600' : 'text-ink'}>{STATUS_LABEL[f.status]}</b> · {fmtDateTime(f.dueAt)}{f.note ? ` · ${f.note}` : ''}</span>
+            {f.status === 'SCHEDULED' && <button className="underline" onClick={() => cancel.mutate(f.id)}>Cancel</button>}
+          </li>
+        ))}
+      </ul>
+      <div className="flex gap-2">
+        <Select value={days} onChange={(e) => setDays(e.target.value)} aria-label="When">
+          {[1, 2, 3, 5, 7, 14, 30].map((d) => <option key={d} value={d}>In {d} day{d > 1 ? 's' : ''}</option>)}
+        </Select>
+        <Button variant="secondary" loading={schedule.isPending} onClick={() => schedule.mutate({ afterDays: Number(days), note: note || undefined })}>Schedule</Button>
+      </div>
+      <Input className="mt-2" value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} placeholder="Note for the patient (optional), e.g. check the fever has gone" />
+    </section>
+  );
+}
+
+const emptyItem = { drugName: '', strength: '', dose: '', frequency: '', durationDays: '', instructions: '', timesPerDay: '' };
 function PrescriptionModal({ open, onClose, encounterId }: { open: boolean; onClose: () => void; encounterId: string }) {
   const [items, setItems] = useState([{ ...emptyItem }]);
   const [notes, setNotes] = useState('');
@@ -94,7 +127,7 @@ function PrescriptionModal({ open, onClose, encounterId }: { open: boolean; onCl
   });
   const issue = () => m.mutate({
     notes: notes || undefined,
-    items: items.map((i) => ({ drugName: i.drugName, strength: i.strength || undefined, dose: i.dose, frequency: i.frequency, durationDays: i.durationDays ? Number(i.durationDays) : undefined, instructions: i.instructions || undefined })),
+    items: items.map((i) => ({ drugName: i.drugName, strength: i.strength || undefined, dose: i.dose, frequency: i.frequency, durationDays: i.durationDays ? Number(i.durationDays) : undefined, instructions: i.instructions || undefined, timesPerDay: i.timesPerDay && i.durationDays ? Number(i.timesPerDay) : undefined })),
   });
   const set = (i: number, k: keyof typeof emptyItem, v: string) => setItems(items.map((it, j) => (j === i ? { ...it, [k]: v } : it)));
   return (
@@ -109,6 +142,15 @@ function PrescriptionModal({ open, onClose, encounterId }: { open: boolean; onCl
             <Field label="Days"><Input type="number" min={1} value={it.durationDays} onChange={(e) => set(i, 'durationDays', e.target.value)} /></Field>
             <Field label="Instructions"><Input value={it.instructions} placeholder="after food" onChange={(e) => set(i, 'instructions', e.target.value)} /></Field>
           </div>
+          <Field label="Reminders" hint={it.timesPerDay && !it.durationDays ? 'Add the number of days so reminders can be scheduled.' : 'The patient is reminded at each dose, in the app and on WhatsApp.'}>
+            <Select value={it.timesPerDay} onChange={(e) => set(i, 'timesPerDay', e.target.value)}>
+              <option value="">No reminders (e.g. when needed)</option>
+              <option value="1">Once a day (08:00)</option>
+              <option value="2">Twice a day (08:00, 20:00)</option>
+              <option value="3">3 times a day (08:00, 14:00, 20:00)</option>
+              <option value="4">4 times a day (08:00, 12:00, 16:00, 20:00)</option>
+            </Select>
+          </Field>
           {items.length > 1 && <button className="text-xs text-red-600 underline" onClick={() => setItems(items.filter((_, j) => j !== i))}>Remove</button>}
         </div>
       ))}

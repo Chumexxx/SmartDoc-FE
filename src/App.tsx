@@ -4,6 +4,13 @@ import { useAuth, useMe } from './auth/AuthContext';
 import { AppShell } from './components/AppShell';
 import { PageLoader } from './ui';
 import Landing from './pages/Landing';
+const altSignIn = () => import('./pages/auth/AltSignIn');
+const PhoneSignIn = lazy(() => altSignIn().then((m) => ({ default: m.PhoneSignIn })));
+const MagicLinkPage = lazy(() => altSignIn().then((m) => ({ default: m.MagicLinkPage })));
+const carePages = () => import('./pages/patient/CarePages');
+const MedicinesPage = lazy(() => carePages().then((m) => ({ default: m.MedicinesPage })));
+const CheckInPage = lazy(() => carePages().then((m) => ({ default: m.CheckInPage })));
+const JoinCallPage = lazy(() => carePages().then((m) => ({ default: m.JoinCallPage })));
 const site = () => import('./pages/site/SitePages');
 const AboutPage = lazy(() => site().then((m) => ({ default: m.AboutPage })));
 const PrivacyPage = lazy(() => site().then((m) => ({ default: m.PrivacyPage })));
@@ -94,6 +101,9 @@ export default function App() {
       <Routes>
         <Route path="/" element={<GuestOnly><Landing /></GuestOnly>} />
         <Route path="/login" element={<GuestOnly><Login /></GuestOnly>} />
+        <Route path="/login/phone" element={<GuestOnly><PhoneSignIn /></GuestOnly>} />
+        {/* One-time links sent on WhatsApp: work whether or not someone is signed in here */}
+        <Route path="/m/:token" element={<MagicLinkPage />} />
         <Route path="/register/patient" element={<GuestOnly><RegisterPatient /></GuestOnly>} />
         <Route path="/register/hospital" element={<GuestOnly><RegisterHospital /></GuestOnly>} />
         <Route path="/verify-email" element={<VerifyEmail />} />
@@ -115,6 +125,9 @@ export default function App() {
           <Route path="consultations" element={<RequireRole roles={['PATIENT', 'DOCTOR']}><ConsultationList /></RequireRole>} />
           <Route path="consultations/:id" element={<Consultation />} />
           <Route path="appointments" element={<RequireRole roles={['PATIENT', 'DOCTOR']}><AppointmentsPage /></RequireRole>} />
+          <Route path="medicines" element={<RequireRole roles={['PATIENT']}><MedicinesPage /></RequireRole>} />
+          <Route path="check-ins/:id" element={<RequireRole roles={['PATIENT']}><CheckInPage /></RequireRole>} />
+          <Route path="calls/:id" element={<JoinCallPage />} />
           <Route path="prescriptions" element={<RequireRole roles={['PATIENT', 'DOCTOR']}><PrescriptionsPage /></RequireRole>} />
           <Route path="patients" element={<RequireRole roles={['DOCTOR']}><MyPatients /></RequireRole>} />
           <Route path="patients/:id" element={<RequireRole roles={CLINICAL}><PatientRecord /></RequireRole>} />

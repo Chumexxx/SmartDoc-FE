@@ -11,6 +11,7 @@ import { useMarkAllRead, useNotifications } from '../../hooks/account';
 import { useMe } from '../../auth/AuthContext';
 import { Page } from '../../components/AppShell';
 import { Button, Card, Empty, ErrorNote, Field, Input, PageHeader, PageLoader, Pill, Select, StatusPill, TriagePill, fmtDateTime, timeAgo } from '../../ui';
+import { CheckInsCard } from './CarePages';
 
 function useStartConsultation() {
   const navigate = useNavigate();
@@ -32,6 +33,7 @@ export function PatientHome() {
         <RxAvatar className="text-5xl" aria-hidden />
         <div><h1 className="text-xl font-bold">{t('patient.greeting', { name: me.firstName })}</h1><p className="text-muted">{t('patient.howAreYou')}</p></div>
       </header>
+      <CheckInsCard />
 
       <section className="mb-8 flex items-center justify-between gap-4 overflow-hidden rounded-xl bg-surface p-5 sm:p-8">
         <div>

@@ -263,7 +263,7 @@ export function AdminUsers() {
     onSuccess: () => { toast.success('Done — recorded in the audit log'); setTarget(null); setReason(''); setCloseHospitals(false); },
     onError: (e) => toast.error(e.message),
   });
-  const open = (u: { id: string; email: string }, action: UserAction) => setTarget({ id: u.id, name: u.email, action });
+  const open = (u: { id: string; email: string | null; firstName: string; lastName: string }, action: UserAction) => setTarget({ id: u.id, name: u.email ?? `${u.firstName} ${u.lastName}`, action });
 
   return (
     <Page wide>
