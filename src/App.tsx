@@ -8,6 +8,7 @@ const altSignIn = () => import('./pages/auth/AltSignIn');
 const PhoneSignIn = lazy(() => altSignIn().then((m) => ({ default: m.PhoneSignIn })));
 const MagicLinkPage = lazy(() => altSignIn().then((m) => ({ default: m.MagicLinkPage })));
 const carePages = () => import('./pages/patient/CarePages');
+const User360 = lazy(() => import('./pages/admin/User360').then((m) => ({ default: m.User360 })));
 const MedicinesPage = lazy(() => carePages().then((m) => ({ default: m.MedicinesPage })));
 const CheckInPage = lazy(() => carePages().then((m) => ({ default: m.CheckInPage })));
 const JoinCallPage = lazy(() => carePages().then((m) => ({ default: m.JoinCallPage })));
@@ -142,6 +143,7 @@ export default function App() {
           <Route path="hospital/audit" element={<RequireRole roles={['HOSPITAL']}><HospitalAudit /></RequireRole>} />
           <Route path="admin/verification" element={<RequireRole roles={ADMINS}><AdminVerification /></RequireRole>} />
           <Route path="admin/users" element={<RequireRole roles={ADMINS}><AdminUsers /></RequireRole>} />
+          <Route path="admin/users/:id" element={<RequireRole roles={ADMINS}><User360 /></RequireRole>} />
           <Route path="admin/audit" element={<RequireRole roles={ADMINS}><AdminAudit /></RequireRole>} />
           <Route path="admin/analytics" element={<RequireRole roles={ADMINS}><AdminAnalytics /></RequireRole>} />
           <Route path="admin/support" element={<RequireRole roles={ADMINS}><SupportQueue /></RequireRole>} />

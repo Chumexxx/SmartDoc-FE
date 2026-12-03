@@ -100,11 +100,11 @@ function UserDrawer({ id, onClose, canManage }: { id: string; onClose: () => voi
   return (
     <div className="fixed inset-0 z-40 flex justify-end bg-black/30" onClick={onClose}>
       <aside className="h-full w-full max-w-md overflow-y-auto bg-white p-5 shadow-xl" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Account details">
-        <div className="mb-4 flex items-start justify-between gap-2"><h2 className="text-lg font-semibold">{u ? `${u.firstName} ${u.lastName}` : 'Account'}</h2><button onClick={onClose} className="text-sm underline">Close</button></div>
+        <div className="mb-4 flex items-start justify-between gap-2"><h2 className="text-lg font-semibold">{u ? `${u.firstName} ${u.lastName}` : 'Account'}</h2><div className="flex gap-3 text-sm"><Link to={`/app/admin/users/${id}`} className="font-medium underline">User 360</Link><button onClick={onClose} className="underline">Close</button></div></div>
         {q.isLoading ? <PageLoader /> : q.error || !u ? <ErrorNote error={q.error} /> : (
           <div className="space-y-5">
             <dl className="divide-y divide-line">
-              {row('Email', `${u.email}${u.emailVerified ? '' : ' (unverified)'}`)}{row('Phone', u.phone ?? '—')}{row('Role', ROLE_LABEL[u.role] ?? u.role)}{row('Status', u.status.toLowerCase())}
+              {row('Email', u.email ? `${u.email}${u.emailVerified ? '' : ' (unverified)'}` : '—')}{row('Phone', u.phone ?? '—')}{row('Role', ROLE_LABEL[u.role] ?? u.role)}{row('Status', u.status.toLowerCase())}
               {row('Two-step verification', u.mfaEnabled ? 'on' : 'off')}{row('Joined', fmtDateTime(u.createdAt))}{row('Last sign-in', u.lastLoginAt ? fmtDateTime(u.lastLoginAt) : '—')}
               {u.doctor && row('Doctor', `MDCN ${u.doctor.mdcnLicenseNumber} · ${u.doctor.verificationStatus.toLowerCase()}${u.doctor.onDuty ? ' · on duty' : ''}`)}
             </dl>
@@ -330,6 +330,7 @@ export function AdminAudit() {
         showIntegrity
         exportPath="/api/v1/admin/audit/export"
         load={adminService.audit}
+        personLink={(id) => `/app/admin/users/${id}`}
       />
     </Page>
   );
