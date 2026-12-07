@@ -3,7 +3,7 @@ import { waitFor, within } from '@testing-library/react';
 import { renderApp } from '../support/render';
 import { respond } from '../support/server';
 import { useGeneratedApi } from '../support/spec';
-import { me } from '../support/factories';
+import { me, testPassword } from '../support/factories';
 
 const admin = (verified = true) => me('HOSPITAL', { memberships: [{ hospitalId: 'h-1', hospitalName: 'Lagos General', role: 'ADMIN', hospitalVerified: verified }] });
 const member = (over: object) => ({ userId: 'u-1', firstName: 'Musa', lastName: 'Bello', email: 'musa@test.ng', role: 'DOCTOR', active: true, you: false, joinedAt: '2026-11-01T09:00:00Z', leftAt: null, leftReason: null, doctor: { mdcnLicenseNumber: 'MDCN/1', specialty: null, verificationStatus: 'VERIFIED', onDuty: true }, ...over });
@@ -87,13 +87,13 @@ describe('closing a hospital', () => {
     const dialog = await screen.findByRole('dialog', { name: /close hospital/i });
     const confirm = within(dialog).getAllByRole('button').at(-1)!;
     await user.type(within(dialog).getByLabelText(/type the hospital name/i), 'Wrong name');
-    await user.type(within(dialog).getByLabelText(/your password/i), 'pw');
+    await user.type(within(dialog).getByLabelText(/your password/i), testPassword('confirm'));
     expect(confirm).toBeDisabled();
     await user.clear(within(dialog).getByLabelText(/type the hospital name/i));
     await user.type(within(dialog).getByLabelText(/type the hospital name/i), 'lagos general');
     expect(confirm).toBeEnabled();
     await user.click(confirm);
-    await waitFor(() => expect(closed[0]!.body).toMatchObject({ confirmName: 'lagos general', password: 'pw' }));
+    await waitFor(() => expect(closed[0]!.body).toMatchObject({ confirmName: 'lagos general', password: testPassword('confirm') }));
     await waitFor(() => expect(window.location.pathname).not.toMatch(/^\/app/));
   });
 });

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { waitFor } from '@testing-library/react';
 import { renderApp } from '../support/render';
 import { apiError, respond } from '../support/server';
-import { me } from '../support/factories';
+import { me, testPassword } from '../support/factories';
 
 describe('signing in with email and password', () => {
   it('a signed-out visitor to the app is sent to the sign-in page', async () => {
@@ -20,11 +20,11 @@ describe('signing in with email and password', () => {
     respond('get', '/api/v1/me/follow-ups', []);
 
     await user.type(await screen.findByLabelText(/email/i), 'ada@test.ng');
-    await user.type(screen.getByLabelText(/^password/i), 'Str0ng!Passw0rd');
+    await user.type(screen.getByLabelText(/^password/i), testPassword());
     await user.click(screen.getByRole('button', { name: /log in/i }));
 
     await waitFor(() => expect(window.location.pathname).toBe('/app'));
-    expect(calls[0]!.body).toEqual({ email: 'ada@test.ng', password: 'Str0ng!Passw0rd' });
+    expect(calls[0]!.body).toEqual({ email: 'ada@test.ng', password: testPassword() });
     expect(await screen.findByRole('heading', { level: 1, name: /ada/i })).toBeInTheDocument();
   });
 

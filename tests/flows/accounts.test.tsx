@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { waitFor } from '@testing-library/react';
 import { renderApp } from '../support/render';
 import { apiError, respond } from '../support/server';
-import { me } from '../support/factories';
+import { me, testPassword } from '../support/factories';
 
 const homeData = () => {
   respond('get', '/api/v1/encounters', []);
@@ -17,7 +17,7 @@ describe('two-step verification at sign-in', () => {
     const second = respond('post', '/api/v1/auth/login/mfa', { accessToken: 't', expiresIn: 900, mfaSetupRequired: false, user: me('PATIENT'), recoveryCodesLeft: null });
     homeData();
     await user.type(await screen.findByLabelText(/email/i), 'ada@test.ng');
-    await user.type(screen.getByLabelText(/^password/i), 'Str0ng!Passw0rd');
+    await user.type(screen.getByLabelText(/^password/i), testPassword());
     await user.click(screen.getByRole('button', { name: /log in/i }));
     await user.type(await screen.findByLabelText(/code/i), '123456');
     await user.click(screen.getByRole('button', { name: /verify|continue|sign in|log in/i }));
@@ -56,7 +56,7 @@ describe('creating a patient account', () => {
     await user.type(await screen.findByLabelText(/first name/i), 'Ada');
     await user.type(screen.getByLabelText(/last name/i), 'Eze');
     await user.type(screen.getByLabelText(/^email/i), 'ada@test.ng');
-    await user.type(screen.getByLabelText(/^password/i), 'Str0ng!Passw0rd');
+    await user.type(screen.getByLabelText(/^password/i), testPassword());
     await user.click(screen.getByRole('checkbox'));
     await user.click(screen.getByRole('button', { name: /create an account/i }));
     await waitFor(() => expect(window.location.pathname).toBe('/verify-email'));

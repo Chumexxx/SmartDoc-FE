@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { waitFor } from '@testing-library/react';
+import { testPassword } from '../support/factories';
 import { renderApp } from '../support/render';
 import { apiError, respond } from '../support/server';
 
@@ -18,7 +19,7 @@ describe('passwords', () => {
     const { user, screen } = renderApp('/reset-password');
     await user.type(await screen.findByLabelText(/email/i), 'ada@test.ng');
     await user.type(screen.getByLabelText(/^code/i), '000000');
-    await user.type(screen.getByLabelText(/new password/i), 'N3w!Passw0rd-long');
+    await user.type(screen.getByLabelText(/new password/i), testPassword('new'));
     await user.click(screen.getByRole('button', { name: /reset|save|change/i }));
     expect(await screen.findByText('That code is incorrect.')).toBeInTheDocument();
   });
@@ -53,7 +54,7 @@ describe('registering a hospital', () => {
     await user.type(await screen.findByLabelText('First name'), 'Bola');
     await user.type(screen.getByLabelText('Last name'), 'Ade');
     await user.type(screen.getByLabelText('Work email'), 'admin@ikeja.ng');
-    await user.type(screen.getByLabelText(/^password/i), 'Str0ng!Passw0rd');
+    await user.type(screen.getByLabelText(/^password/i), testPassword());
     const consent = screen.queryAllByRole('checkbox');
     for (const box of consent) await user.click(box);
     await user.click(screen.getByRole('button', { name: /create hospital account/i }));
@@ -75,10 +76,10 @@ describe('accepting a hospital invitation (new doctor)', () => {
     const { user, screen } = renderApp('/invite/abcdefghijklmnopqrstuvwxyz');
     expect(await screen.findByRole('heading', { name: /join lagos general/i })).toBeInTheDocument();
     await user.type(screen.getByLabelText(/mdcn licence number/i), 'MDCN/12345');
-    await user.type(screen.getByLabelText(/choose a password/i), 'Str0ng!Passw0rd');
+    await user.type(screen.getByLabelText(/choose a password/i), testPassword());
     for (const box of screen.queryAllByRole('checkbox')) await user.click(box);
     await user.click(screen.getByRole('button', { name: /create account/i }));
-    await waitFor(() => expect(accepted[0]!.body).toMatchObject({ mdcnLicenseNumber: 'MDCN/12345', password: 'Str0ng!Passw0rd' }));
+    await waitFor(() => expect(accepted[0]!.body).toMatchObject({ mdcnLicenseNumber: 'MDCN/12345', password: testPassword() }));
     await waitFor(() => expect(window.location.pathname).toBe('/login'));
   });
 });
