@@ -12,7 +12,7 @@ export const LANGUAGES = [
 ] as const;
 
 // The app's screens are in English for everyone. The five languages are for the conversation with the assistant
-// (in the chat and on WhatsApp), chosen in the chat. Remove the language the old picker used to remember.
+// (in the chat and on WhatsApp): the assistant detects the language of each message and replies in it. Remove the language the old picker used to remember.
 if (typeof localStorage !== 'undefined') localStorage.removeItem('sd_lang');
 
 void i18n.use(initReactI18next).init({

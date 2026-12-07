@@ -17,7 +17,6 @@ import { openCall } from '../../components/CallLayer';
 import { MessageList } from './MessageList';
 import { Composer } from './Composer';
 import { DoctorPanel } from './DoctorPanel';
-import { ChatLanguage } from './ChatLanguage';
 import { NoVoiceError, extensionFor, speak, stopSpeaking, type Lang } from './speech';
 
 const VOICE_REPLIES_KEY = 'smartdoc.voiceReplies';
@@ -176,7 +175,6 @@ export default function Consultation() {
             <h1 className="truncate font-semibold">{isDoctor || me.role !== 'PATIENT' ? `${e.patient.firstName} ${e.patient.lastName}` : e.doctor ? `Dr ${e.doctor.firstName} ${e.doctor.lastName}` : e.title}</h1>
             <div className="mt-0.5 flex flex-wrap gap-1.5"><StatusPill status={e.status} /><TriagePill level={e.triageLevel} /></div>
           </div>
-          {isPatient && e.status !== 'CLOSED' && <ChatLanguage encounterId={id} value={e.language} />}
           {isPatient && e.status !== 'CLOSED' && (
             <button
               onClick={toggleVoiceReplies}
