@@ -11,19 +11,16 @@ export const LANGUAGES = [
   { code: 'ig', label: 'Igbo' },
 ] as const;
 
-const saved = typeof localStorage !== 'undefined' ? localStorage.getItem('sd_lang') : null;
+// The app's screens are in English for everyone. The five languages are for the conversation with the assistant
+// (in the chat and on WhatsApp): the assistant detects the language of each message and replies in it. Remove the language the old picker used to remember.
+if (typeof localStorage !== 'undefined') localStorage.removeItem('sd_lang');
 
 void i18n.use(initReactI18next).init({
   resources: { en: { translation: en }, pcm: { translation: pcm }, yo: { translation: yo }, ha: { translation: ha }, ig: { translation: ig } },
-  lng: saved ?? 'en',
+  lng: 'en',
   fallbackLng: 'en', // untranslated keys (mostly clinician/admin screens) fall back to English
   interpolation: { escapeValue: false }, // React already escapes
 });
 
-export function setLanguage(code: string) {
-  void i18n.changeLanguage(code);
-  localStorage.setItem('sd_lang', code); // a UI preference only — no personal data
-  document.documentElement.lang = code === 'pcm' ? 'en-NG' : code;
-}
 
 export default i18n;

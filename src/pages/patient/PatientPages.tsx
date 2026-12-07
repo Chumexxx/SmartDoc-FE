@@ -15,9 +15,10 @@ import { CheckInsCard } from './CarePages';
 
 function useStartConsultation() {
   const navigate = useNavigate();
-  const { i18n } = useTranslation();
+  // New consultations start in the language the patient last chose in a chat (they can change it there).
+  const me = useMe();
   const m = useStartConsultationMutation({ onSuccess: (e) => navigate(`/app/consultations/${e.id}`), onError: (e) => toast.error(e.message) });
-  return { isPending: m.isPending, mutate: () => m.mutate({ channel: 'WEB', language: i18n.language as 'en' }) };
+  return { isPending: m.isPending, mutate: () => m.mutate({ channel: 'WEB', language: me.preferredLanguage }) };
 }
 
 export function PatientHome() {
