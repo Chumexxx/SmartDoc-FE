@@ -11,6 +11,7 @@ import { RealtimeProvider } from './realtime/RealtimeContext';
 import { ApiError } from './api/errors';
 import { ErrorBoundary, initMonitoring, reportError } from './monitoring/sentry';
 import { CrashScreen } from './components/CrashScreen';
+import { SpeedInsights } from '@vercel/speed-insights/react';
 
 initMonitoring();
 
@@ -42,6 +43,7 @@ createRoot(document.getElementById('root')!).render(
         <RealtimeProvider>
           <App />
           <ToastContainer position="top-center" autoClose={4000} hideProgressBar closeOnClick theme="light" />
+          <SpeedInsights />
         </RealtimeProvider>
       </AuthProvider>
     </QueryClientProvider>
