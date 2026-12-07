@@ -19,7 +19,7 @@ export default defineConfig({
       include: ['src/**/*.{ts,tsx}'],
       exclude: ['src/api/schema.d.ts', 'src/main.tsx', 'src/types/**', 'src/**/*.d.ts'],
       reporter: ['text-summary', 'json-summary', 'html'],
-      thresholds: { lines: 70, statements: 70, functions: 60, branches: 60 },
+      thresholds: { lines: 85, statements: 85, functions: 60, branches: 77 },
     },
   },
 });
