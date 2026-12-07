@@ -64,6 +64,8 @@ export function NewTicket() {
   const [f, setF] = useState({ category: params.get('category') ?? '', subject: '', message: '', encounterId: params.get('consultation') ?? '', paymentId: params.get('payment') ?? '' });
   const [files, setFiles] = useState<{ id: string; name: string }[]>([]);
   const [emergency, setEmergency] = useState<string | null>(null);
+  // Shown after a send attempt, next to each field, instead of a silently disabled button.
+  const [tried, setTried] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const debounced = useDebounced(`${f.subject} ${f.message}`, 600);
   useEffect(() => {
@@ -80,6 +82,13 @@ export function NewTicket() {
   const wants = new Set(category?.context ?? []);
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
 
+  const problems = {
+    category: !f.category ? 'Choose what this is about' : undefined,
+    subject: f.subject.trim().length < 4 ? `Write a short subject, at least 4 characters (${f.subject.trim().length}/4)` : undefined,
+    message: f.message.trim().length < 2 ? 'Tell us what happened' : undefined,
+  };
+  const invalid = Object.values(problems).some(Boolean);
+
   async function addFiles(list: FileList | null) {
     for (const file of Array.from(list ?? [])) {
       if (files.length >= MAX_FILES) { toast.error(`Up to ${MAX_FILES} files`); break; }
@@ -94,8 +103,10 @@ export function NewTicket() {
     <Page wide>
       <PageHeader title="New support request" subtitle="Tell us what happened. We reply in the app and by email." />
       <div className="grid gap-8 lg:grid-cols-[1fr_20rem]">
-        <form onSubmit={(e) => {
+        <form noValidate onSubmit={(e) => {
           e.preventDefault();
+          setTried(true);
+          if (invalid) return;
           open.mutate({
             category: f.category as never, subject: f.subject.trim(), message: f.message.trim(),
             encounterId: wants.has('consultation') && f.encounterId ? f.encounterId : undefined,
@@ -104,7 +115,7 @@ export function NewTicket() {
           });
         }}>
           <EmergencyNotice className="mb-6" />
-          <Field label="What is it about?">
+          <Field label="What is it about?" error={tried ? problems.category : undefined}>
             <Select value={f.category} onChange={set('category')} required>
               <option value="">Choose a topic</option>
               {info.data?.categories.map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}
@@ -127,8 +138,8 @@ export function NewTicket() {
               </Select>
             </Field>
           )}
-          <Field label="Subject"><Input value={f.subject} onChange={set('subject')} required minLength={4} maxLength={150} placeholder="e.g. I was charged twice for one consultation" /></Field>
-          <Field label="Details" hint="What happened, when, and what you expected. Never include card numbers, passwords or one-time codes."><Textarea rows={7} value={f.message} onChange={set('message')} required minLength={2} /></Field>
+          <Field label="Subject" error={tried ? problems.subject : undefined}><Input value={f.subject} onChange={set('subject')} invalid={tried && !!problems.subject} maxLength={150} placeholder="e.g. I was charged twice for one consultation" /></Field>
+          <Field label="Details" error={tried ? problems.message : undefined} hint="What happened, when, and what you expected. Never include card numbers, passwords or one-time codes."><Textarea rows={7} value={f.message} onChange={set('message')} /></Field>
           <div className="mb-6">
             <input ref={fileRef} type="file" multiple accept="image/*,application/pdf" className="hidden" onChange={(e) => void addFiles(e.target.files)} />
             <Button type="button" variant="secondary" loading={upload.isPending} disabled={files.length >= MAX_FILES} onClick={() => fileRef.current?.click()}><LuPaperclip aria-hidden /> Attach a screenshot or receipt</Button>
@@ -136,9 +147,10 @@ export function NewTicket() {
             {!!files.length && <ul className="mt-2 flex flex-wrap gap-2">{files.map((x) => <li key={x.id} className="flex items-center gap-1 rounded-full bg-surface px-3 py-1 text-xs">{x.name}<button type="button" aria-label={`Remove ${x.name}`} onClick={() => setFiles(files.filter((y) => y.id !== x.id))}><LuX /></button></li>)}</ul>}
           </div>
           {emergency && <div className="mb-4 rounded-lg bg-red-600 p-4 text-sm text-white" role="alert"><b>This sounds urgent.</b> {emergency}</div>}
+          {tried && invalid && <p className="mb-3 text-sm text-red-600" role="alert">Please fix the highlighted fields. Screenshots are optional.</p>}
           <div className="flex gap-2">
             <Button type="button" variant="secondary" onClick={() => navigate(-1)}>Cancel</Button>
-            <Button type="submit" loading={open.isPending} disabled={!f.category || f.subject.trim().length < 4 || f.message.trim().length < 2}>Send request</Button>
+            <Button type="submit" loading={open.isPending}>Send request</Button>
           </div>
         </form>
         <ContactDetails />
