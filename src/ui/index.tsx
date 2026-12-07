@@ -1,4 +1,4 @@
-import { forwardRef, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react';
+import { Children, cloneElement, forwardRef, isValidElement, useEffect, useId, type ButtonHTMLAttributes, type ReactElement, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TriageLevel } from '../types/api';
 import { ApiError } from '../api/errors';
@@ -26,13 +26,26 @@ export function Button({ variant = 'primary', loading, className, children, disa
   );
 }
 
+/**
+ * A labelled form field. The label is always tied to its input (so screen readers announce it and clicking the label
+ * focuses the field), and the hint or error is announced with it. Pass `htmlFor` when the input sets its own id.
+ */
 export function Field({ label, error, hint, children, htmlFor }: { label: string; error?: string; hint?: string; children: ReactNode; htmlFor?: string }) {
+  const auto = useId();
+  const id = htmlFor ?? auto;
+  const noteId = `${id}-note`;
+  let attached = !!htmlFor;
+  const content = Children.map(children, (child) => {
+    if (attached || !isValidElement<{ id?: string }>(child) || child.props.id) return child;
+    attached = true;
+    return cloneElement(child as ReactElement<Record<string, unknown>>, { id, 'aria-describedby': hint || error ? noteId : undefined, 'aria-invalid': error ? true : undefined });
+  });
   return (
     <div className="mb-4">
-      <label htmlFor={htmlFor} className="mb-1 block text-sm font-medium">{label}</label>
-      {children}
-      {hint && !error && <p className="mt-1 text-xs text-muted">{hint}</p>}
-      {error && <p className="mt-1 text-xs text-red-600" role="alert">{error}</p>}
+      <label htmlFor={id} className="mb-1 block text-sm font-medium">{label}</label>
+      {content}
+      {hint && !error && <p id={noteId} className="mt-1 text-xs text-muted">{hint}</p>}
+      {error && <p id={noteId} className="mt-1 text-xs text-red-600" role="alert">{error}</p>}
     </div>
   );
 }
@@ -130,6 +143,18 @@ export function Tabs<T extends string>({ value, onChange, items }: { value: T; o
 
 export function Modal({ open, onClose, title, children }: { open: boolean; onClose: () => void; title: string; children: ReactNode }) {
   if (!open) return null;
+  return <OpenModal onClose={onClose} title={title}>{children}</OpenModal>;
+}
+
+/** The open dialog: closes on Escape, on the × button, or on a click outside it. */
+function OpenModal({ onClose, title, children }: { onClose: () => void; title: string; children: ReactNode }) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [onClose]);
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 sm:items-center" onClick={onClose} role="dialog" aria-modal="true" aria-label={title}>
       <div className="max-h-[90vh] w-full overflow-y-auto rounded-t-sheet bg-white p-6 sm:max-w-lg sm:rounded-2xl" onClick={(e) => e.stopPropagation()}>
