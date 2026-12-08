@@ -4,8 +4,9 @@ import { defineConfig, devices } from '@playwright/test';
  * End-to-end tests: the built website (vite preview) against a real API, a real Postgres database seeded with the
  * demo data, and real browsers. CI runs them on every pull request in both repositories (.github/workflows/e2e.yml).
  *
- * Locally: start the API (seeded with `SEED_PASSWORD=… npm run db:seed`), build the site, then
- *   E2E_PASSWORD=<the same password> E2E_API_URL=http://localhost:4000 npm run test:e2e
+ * Locally: seed the API's database with a password of your choice in the SEED_PASSWORD environment variable, start
+ * the API, build the site, then run `npm run test:e2e` with E2E_API_URL set to the API's address and E2E_PASSWORD
+ * set to that same seed password.
  */
 const CI = !!process.env.CI;
 const API = process.env.E2E_API_URL ?? 'http://localhost:4000';
