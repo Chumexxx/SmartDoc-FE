@@ -27,3 +27,5 @@ dist-ssr
 *.tsbuildinfo
 
 coverage/
+playwright-report/
+test-results/
