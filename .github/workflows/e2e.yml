@@ -1,0 +1,120 @@
+# End-to-end tests: the real website and the real API together, with a real database and real browsers.
+#
+# One definition, used by both repositories:
+#  - here (SmartDoc-FE), a pull request's website is tested against the API's main branch;
+#  - SmartDoc-BE calls this workflow, so an API pull request is tested against the website's main branch.
+# Either side breaking the other fails the check, which branch protection requires before merging.
+name: End-to-end
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_call:
+
+concurrency:
+  group: e2e-${{ github.repository }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  e2e:
+    name: End-to-end
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: smartdoc
+          POSTGRES_PASSWORD: smartdoc
+          POSTGRES_DB: smartdoc_e2e
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U smartdoc"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      DATABASE_URL: postgresql://smartdoc:smartdoc@localhost:5432/smartdoc_e2e
+      # Many sign-ins from one address; refused by the API in production.
+      RELAX_RATE_LIMITS: 'true'
+      PORT: '4000'
+      WEB_APP_URL: http://localhost:4173
+      API_PUBLIC_URL: http://localhost:4000
+    steps:
+      - name: Pick the versions to test together
+        id: refs
+        run: |
+          if [ "${{ github.repository }}" = "Chumexxx/SmartDoc-FE" ]; then
+            echo "web=${{ github.sha }}" >> "$GITHUB_OUTPUT"; echo "api=main" >> "$GITHUB_OUTPUT"
+          else
+            echo "web=main" >> "$GITHUB_OUTPUT"; echo "api=${{ github.sha }}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v4
+        with:
+          repository: Chumexxx/SmartDoc-FE
+          ref: ${{ steps.refs.outputs.web }}
+          path: web
+      - uses: actions/checkout@v4
+        with:
+          repository: Chumexxx/SmartDoc-BE
+          ref: ${{ steps.refs.outputs.api }}
+          path: api
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            web/package-lock.json
+            api/package-lock.json
+
+      - name: A throwaway password for the demo accounts (never stored)
+        run: |
+          pw="E2e-$(openssl rand -hex 12)-Aa1!"
+          echo "::add-mask::$pw"
+          echo "SEED_PASSWORD=$pw" >> "$GITHUB_ENV"
+          echo "E2E_PASSWORD=$pw" >> "$GITHUB_ENV"
+
+      - name: API - install, migrate, seed and build
+        working-directory: api
+        run: |
+          npm ci
+          npx prisma generate
+          npx prisma migrate deploy
+          npm run db:seed
+          npm run build
+      - name: API - start
+        working-directory: api
+        run: |
+          nohup node dist/server.js > ../api.log 2>&1 &
+          for i in $(seq 1 60); do curl -sf http://localhost:4000/health && exit 0; sleep 1; done
+          cat ../api.log; exit 1
+
+      - name: Website - install and build
+        working-directory: web
+        run: |
+          npm ci
+          npm run build
+          npx playwright install --with-deps chromium
+
+      - name: Run the end-to-end tests
+        working-directory: web
+        env:
+          E2E_API_URL: http://localhost:4000
+        run: npm run test:e2e
+
+      - name: Keep the report, traces and API log
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-report
+          path: |
+            web/playwright-report/
+            web/test-results/
+            api.log
+          retention-days: 14
