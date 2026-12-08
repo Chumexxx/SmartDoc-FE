@@ -36,6 +36,8 @@ To point at an API elsewhere, set `VITE_API_URL`, for example `VITE_API_URL=http
 | `npm run api:types` | Regenerate `src/api/schema.d.ts` from `../SmartDoc-BE/openapi.json` |
 | `npm run test:e2e` | Playwright end-to-end tests |
 
+Development is test-driven: see [CONTRIBUTING.md](CONTRIBUTING.md) for how to write the test first, which kind of test to write, and what CI requires before merging.
+
 ## What each role gets
 
 **Patients**
